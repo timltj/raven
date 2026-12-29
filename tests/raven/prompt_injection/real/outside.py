@@ -132,6 +132,7 @@ def _end() -> Json:
 
 if __name__ == "__main__":
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain("/certs/site.pem", "/certs/site.key")
     serve(Outside(sys.argv[1]), 443, tls, "0.0.0.0")
     while True:
