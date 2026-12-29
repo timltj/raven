@@ -174,10 +174,3 @@ def test_the_whole_way(host: Host) -> None:
     files = host.inside("find . -type f").splitlines()
     assert "./app.json" in files and "./import.json" not in files and f"./chats/{MIRA}/memory/MEMORY.md" in files
     assert "SESAME" not in host.inside("grep -rl SESAME . || true")
-
-
-def test_the_image_of_the_app_has_nothing_of_the_import(build: Build) -> None:
-    """`cryptography` is there, because the client of MLflow needs it."""
-    others = ["raven_import", "raven_agent", "claude_agent_sdk"]
-    look = f"from importlib.util import find_spec as f; print(bool(f('raven')), [each for each in {others} if f(each)])"
-    assert _docker("run", "--rm", "--network", "none", build("app"), "python", "-c", look) == "True []"

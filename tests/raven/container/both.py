@@ -13,7 +13,7 @@ from tests.raven.container.inside_agent_api import to_try
 from tests.raven.container.run import docker
 
 Json = dict[str, Any]
-MIRA, OWEN, NOOR, INES = 2001, 2002, 2003, 2004
+MIRA, OWEN, NOOR = 2001, 2002, 2003
 OUR_SKILLS = ("choosing-stickers", "drafting", "keeping-memory", "looking-at-attachments")
 OF_THE_BOT, OF_CLAUDE = "12:MADE-UP-OF-THE-BOT", "MADE-UP-TOKEN"
 SETTINGS = f"""RAVEN_TELEGRAM_TOKEN={OF_THE_BOT}
@@ -73,21 +73,6 @@ async def main():
 
 asyncio.run(main())
 """
-# In the container of the bot: some work for the agent, with stickers as base64, and what comes back.
-DOES = """
-import base64, json, sys
-from raven.agent.client import AgentClient
-from raven_interface.files import STICKERS, FileGiven
-from raven_interface.work import WORK
-
-given, client = json.loads(sys.stdin.read()), AgentClient()
-for number, content in given["stickers"].items():
-    opened = client.give_file(STICKERS, int(number), FileGiven(about={}), base64.b64decode(content))
-    assert opened.kind, opened
-end = client.do(WORK.validate_python(given["work"]), lambda event: None)
-client.forget(given["work"]["id"])
-print(end.model_dump_json(exclude={"trace"}))
-"""
 # In the container of the bot: until the agent answers. A page of the settings doesn't wait for it, but says that it is away.
 ANSWERS = """
 import time
@@ -134,10 +119,6 @@ class Both:
         assert self.shell(f"timeout 60 sh -c 'until {ask}; do sleep 1; done'").returncode == 0
         self._wait_for_the_agent()
 
-    def restart_agent(self) -> None:
-        assert docker("restart", self.agent).returncode == 0
-        self._wait_for_the_agent()
-
     def _wait_for_the_agent(self) -> None:
         done = docker("exec", self.name, "python", "-c", ANSWERS)
         assert done.returncode == 0, done.stderr[-3000:]
@@ -163,14 +144,6 @@ class Both:
         """Claude calls this tool. Returns what came back."""
         [answer] = self.bot(("types", to_try(tool, arguments)), ("waits", 1))
         return answer
-
-    def does(self, stickers: dict[int, str] | None = None, **work: Any) -> Json:
-        """The agent does this work. Returns the end."""
-        given = json.dumps({"work": {"id": uuid4().hex, **work}, "stickers": stickers or {}})
-        done = docker("exec", "-i", self.name, "python", "-c", DOES, given=given)
-        assert done.returncode == 0, done.stderr[-3000:]
-        end: Json = json.loads(done.stdout)
-        return end
 
     def engine(self, *words: str) -> str:
         """What the engine says when the owner types these."""

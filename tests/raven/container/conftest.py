@@ -9,12 +9,6 @@ from tests.raven.container.both import MIRA, Both
 from tests.raven.container.run import docker
 
 
-@pytest.fixture(scope="session")
-def image(build: Build) -> str:
-    """The one of the app."""
-    return build("app")
-
-
 @pytest.fixture(scope="module")
 def both(build: Build, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Both]:
     """A start of its own for each file, so that the files can run side by side."""
@@ -32,4 +26,7 @@ def _started(its: Both, build: Build) -> Iterator[Both]:
         yield its
     finally:
         its.compose("down", "--volumes")
+        docker(
+            "volume", "rm", "--force", f"{its.name}-data", f"{its.agent}"
+        )  # Those of a restore, which Compose doesn't know.
         docker("rmi", f"{its.name}:test", f"{its.agent}:test")  # Not the one of the proxy, which others use too.

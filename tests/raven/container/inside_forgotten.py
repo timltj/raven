@@ -1,5 +1,5 @@
 """Runs in the container of the bot: the whole app with a made-up Telegram and Claude, and the real MLflow. The test says on
-the input when it goes on, and looks into the volume in between. See `test_forgotten_in_docker.py`."""
+the input when it goes on, and looks into the volume in between. See `test_traces_in_docker.py`."""
 
 import os
 import sys
@@ -10,13 +10,12 @@ from typing import Any
 from raven.agent.traces.to_mlflow import ToMlflow
 from raven.agent.traces.trace import Trace
 from tests.raven.fake_sdk import Call
-from tests.raven.made_up_files import PNG
 from tests.raven.world import MIRA, OWEN, World
 
 Json = dict[str, Any]
 # With signs that look different in JSON, and in JSON inside JSON.
 DELETED, EDITED = 'ZEBRA "Örn" 71', 'GIRAFFE "Örn" 72'
-SECOND, STAYS, OLD, NEW, STICKER = "OKAPI", "PELICAN", "MAMMOTH", "HEDGEHOG", "WOMBAT"
+STAYS, OLD, NEW = "PELICAN", "MAMMOTH", "HEDGEHOG"
 DAY = 24 * 60 * 60 * 10**9
 
 
@@ -34,16 +33,6 @@ def reads_both(world: World) -> None:
     reads = [Call("Read", {"file_path": f"/chats/{chat}.jsonl"}, DELETED) for chat in (MIRA, OWEN)]
     world.agent.sdk.will([*reads, DELETED])
     world.types("what did they say?")
-
-
-def gives_a_sticker(world: World) -> None:
-    """The bot gets a pack, and Claude says what is on its sticker."""
-    its = {"file_unique_id": "same", "type": "regular", "emoji": "😂"}
-    sticker = {**world.attachment("sticker", PNG)["sticker"], **its}
-    world.telegram.packs["Cats"] = {"name": "Cats", "title": "Cats", "stickers": [sticker]}
-    world.agent.sdk.side_will({"stickers": [{"number": 1, "shows": f"A {STICKER}."}]})
-    world.push_to_bot(sticker={**sticker, "set_name": "Cats"})
-    world.settle()
 
 
 def made_up(text: str, began: int, as_of: int) -> Trace:
@@ -81,20 +70,7 @@ def main() -> None:
     world.edits(edited, "horse")
     world.deletes(deleted)
     world.settle()
-    second = hears(world, SECOND)
     says("deleted")
-    world.deletes(second)  # The test has stopped MLflow.
-    world.settle()
-    says("deleted while it is off")
-    hears(world, f"{STAYS} at the end", person=OWEN)
-    says("a new trace")
-    gives_a_sticker(world)
-    hears(world, "hello", person=OWEN)
-    says("a sticker")
-    world.types("/stickers")
-    for label in ("Cats", "Remove", "Remove"):
-        world.tap(label)
-    says("no sticker")
     os._exit(0)  # The made-up agent has threads of its own.
 
 

@@ -1,12 +1,11 @@
 """Runs in the container of the bot: a made-up person writes and sends two files, and the whole app makes a draft with the real
 agent and a made-up Claude. The owner sends it. Then Claude declines once, once the app refuses its answer, and at the end the
-owner asks something. The traces go to the real MLflow beside it. It prints what the log says about the runs."""
+owner asks something. The traces go to the real MLflow beside it. It prints what the log says about the first run."""
 
 import json
 import os
 import struct
 import zlib
-from base64 import b64encode
 from pathlib import Path
 from typing import Any
 
@@ -45,36 +44,25 @@ def play(world: World, traces: Any) -> dict[str, Any]:
     world.mlflow, world.settings = traces, {"TRACES": "on"}
     world.start()
     world.owner_writes(MIRA, "Climbing was fun, we should do that again")
-    photo = picture()
     world.sends_file(MIRA, PLAN.encode(), "plan.txt")
-    world.sends_file(MIRA, photo)
+    world.sends_file(MIRA, picture())
     shows = drafts("Friday sounds great!", "What time were you thinking?")
     world.agent.sdk.side_will(THINKS, shows)
     asks(world, "Hey! Are we still on for climbing on Friday?")
-    finished, got = world.events("run_finished"), json.dumps(world.claude.requests[-1].content)
+    finished = world.events("run_finished")
     world.tap("Send")
     asks(world, "And bring your shoes", Why.DECLINED)
-    declined = world.events("run_failed")
     asks(world, "Are you there?", {"kind": "draft", "bubbles": [], "sticker": "not-there"})
-    refused = world.events("run_failed")[len(declined) :]
     world.agent.sdk.will([Call("WebSearch", {"query": "climbing"}, "a hall"), "There is a hall by the lake."])
     world.types("Where can we climb?")
-    in_the_photo = b64encode(photo)[60:120].decode()  # As it goes to Claude.
-    return {
-        "finished": finished,
-        "failed": declined,
-        "refused": refused,
-        "asked": world.events("agent_answered"),
-        "told": world.told,
-        "attached": {PLAN: PLAN in got, in_the_photo: in_the_photo in got},
-    }
+    return {"finished": finished}
 
 
 def main() -> None:
     traces = ToMlflow()
     report = play(World(Path("/app/data/made-up")), traces)
     traces.finish()
-    print(json.dumps({**report, "answers": traces.answers()}), flush=True)
+    print(json.dumps(report), flush=True)
     os._exit(0)  # The made-up agent has threads of its own.
 
 

@@ -5,8 +5,7 @@ An answer says what the engine sent. The words of `to_try` are a call that Claud
 came back. With "SLOWLY", the answer takes a while.
 
 A side session that prepares a card does the same with the last message of the person, and then shows a card that says what it
-had and what came back. One that learns writes into the memory what it had, one that looks at stickers says which pictures
-came with each number, and one that corrects the memory keeps the lines without a "WORD".
+had and what came back.
 """
 
 import json
@@ -18,7 +17,6 @@ from typing import Any
 from tests.raven.container.fake_api import Api, Json, serve
 
 FOR_A_CARD = "Somebody wrote to them in Telegram, and you prepare one card for that chat"
-FOR_THE_MEMORY = "You correct the memory of Raven"
 SLOW = 6
 WORD = re.compile(r"WORD-[A-Z]+")
 MARK = re.compile(r"MARK-[A-Z]+")
@@ -47,8 +45,6 @@ class AgentApi(Api):
         parts: list[Any] = last if isinstance(last, list) else [{"type": "text", "text": last}]
         if FOR_A_CARD in json.dumps(body["system"]):
             return self._card(body, texts)
-        if any(each["name"] == "StructuredOutput" for each in body["tools"]):
-            return self._form(body, texts)
         results = [each for each in parts if each.get("type") == "tool_result"]
         if results:
             return [{"type": "text", "text": json.dumps([_short(each["content"]) for each in results])}]
@@ -71,29 +67,6 @@ class AgentApi(Api):
             "appended": "You are Raven, the private assistant of Theo (he/him)" in json.dumps(body["system"]),
         }
         return [{"type": "text", "text": json.dumps(knows)}]
-
-    def _form(self, body: Json, texts: list[Json]) -> list[Json]:
-        parts = [part for each in texts for part in each["content"] if isinstance(part, dict)]
-        if any(each["type"] == "tool_result" for each in parts):
-            return [{"type": "text", "text": "ok"}]
-        given: Json
-        if "You look at stickers" in json.dumps(body["system"]):
-            came: dict[int, list[str]] = {}
-            for each in parts:
-                if each["type"] == "text" and (found := re.match(r"Sticker (\d+), ", each["text"])):
-                    came[int(found[1])] = []
-                elif each["type"] == "image":
-                    came[[*came][-1]].append(each["source"]["media_type"])
-            given = {"stickers": [{"number": each, "shows": " ".join(its)} for each, its in came.items()]}
-        elif FOR_THE_MEMORY in json.dumps(body["system"]):
-            data = json.loads(next(each["text"] for each in parts if each.get("text", "").startswith("{")))
-            given = {"text": "\n".join(line for line in data["file"].split("\n") if not WORD.search(line))}
-        else:
-            data = json.loads(next(each["text"] for each in parts if each.get("text", "").startswith("{")))
-            sent, tools = json.dumps(body), [each["name"] for each in body["tools"]]
-            had = {"tools": tools, "knows": sorted({*WORD.findall(sent), *MARK.findall(sent)})}
-            given = {"memory": f"{data['memory']}\n- HAD {json.dumps(had)}\n", "gone": []}
-        return [{"type": "tool_use", "id": f"toolu_{self.requests}", "name": "StructuredOutput", "input": given}]
 
     def _card(self, body: Json, texts: list[Json]) -> list[Json]:
         data = json.loads(next(each["text"] for each in texts[0]["content"] if each["text"].startswith("{")))

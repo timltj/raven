@@ -2,13 +2,10 @@
 Telegram. Each call is a new start on the same data. It gets steps as JSON, and prints what the owner sees.
 
     ["writes", <person>, <first name>, <text>]   someone writes to the owner
-    ["deletes", <person>, <first name>, <number>]   they delete this message
     ["sends", <person>, <first name>, <kind>, <values>]   they send a file of `made_up_files.py`, such as "video"
-    ["looks", <person>]                          the agent loses what they sent, and Claude asks for it
     ["types", <text>]                            the owner types to the bot
     ["taps", <label>]                            they tap the newest button whose label starts like this
     ["waits", <count>]                           until the owner has so many messages of the bot since the start
-    ["stops"]                                    the owner taps the stop button of the preview, as soon as there is one
     ["leaves", <seconds>]                        goes on for so long, and then the program is gone, whatever happens then
 """
 
@@ -26,7 +23,6 @@ from raven.memory.learning import AgentLearning
 from raven.settings import read_settings
 from raven.telegram.api import TelegramError
 from tests.raven import made_up_files
-from tests.raven.container.inside_agent_api import to_try
 from tests.raven.fake_mlflow import FakeMlflow
 from tests.raven.fake_telegram import OWNER, FakeTelegram
 
@@ -96,10 +92,6 @@ class There:
         if what == "writes":
             self.push("business_message", {**self.message(*values), "business_connection_id": CONNECTION})
             self.go(0.5)
-        elif what == "deletes":
-            person, name, number = values
-            its = {"chat": self.message(person, name, "")["chat"], "message_ids": [number]}
-            self.push("deleted_business_messages", {**its, "business_connection_id": CONNECTION})
         elif what == "sends":
             person, name, kind, given = values
             self.telegram.files["made-up"] = getattr(made_up_files, kind)(*given)
@@ -107,12 +99,6 @@ class There:
             del message["text"]
             its = {"file_id": "made-up", "file_unique_id": "same", "file_name": f"a.{kind}"}
             self.push("business_message", {**message, "document": its, "business_connection_id": CONNECTION})
-            self.sent = message["message_id"]
-        elif what == "looks":
-            [person] = values
-            AgentClient().forget_file(person, self.sent)
-            words = to_try("mcp__raven__get_file", {"chat": person, "number": self.sent})
-            self.push("message", self.message(OWNER, "Theo", words))
         elif what == "types":
             self.push("message", self.message(OWNER, "Theo", *values))
         elif what == "taps":
@@ -123,11 +109,6 @@ class There:
             while len(self.told) < values[0] and time.monotonic() < end:
                 self.go(0.2)
             self.go(1)  # So that the agent can forget it.
-        elif what == "stops":
-            end = time.monotonic() + SECONDS
-            while not self.telegram.live and time.monotonic() < end:
-                self.go(0.2)
-            self.push("stopped_message_generation", self.telegram.owner_stops())
         else:
             self.go(*values)
 
