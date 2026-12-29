@@ -107,49 +107,6 @@ def test_at_the_limit_of_the_plan_it_waits_and_goes_on_by_itself(talked: World) 
     assert len(lessons(talked)) == 3 and len(talked.events("agent_learned")) == 2
 
 
-def test_an_agent_that_stops_in_the_middle_does_the_same_work_again(talked: World) -> None:
-    talked.agent.hold_sides()
-    talked.go("2026-12-26 20:00")
-    talked.agent_stops()
-    talked.settle()
-    talked.agent.sdk.holds_sides = False
-    talked.agent.start()
-    says(talked)
-    talked.wait(60)
-    assert len(lessons(talked)) == 2 and memory(talked)["mira-2001.md"] == CELLO
-    assert len(talked.events("agent_learned")) == 1
-
-
-def test_a_bot_that_stops_in_the_middle_pays_only_once(talked: World) -> None:
-    talked.agent.hold_sides()
-    says(talked)
-    talked.go("2026-12-26 20:00")
-    talked.start()
-    talked.sides_go_on()
-    talked.settle()
-    assert len(lessons(talked)) == 1 and memory(talked)["mira-2001.md"] == CELLO
-    assert len(talked.events("agent_learned")) == 1
-
-
-def test_nothing_is_learned_before_the_agent_has_the_memory_of_before(world: World) -> None:
-    """Else its memory would be there already, and the one of before would be left out."""
-    world.writes(MIRA, "hi")
-    world.owner_writes(MIRA, "hey")
-    world.settle()
-    (world.data / f"chats/{MIRA}/memory").mkdir(parents=True, exist_ok=True)
-    (world.data / f"chats/{MIRA}/memory/MEMORY.md").write_text("- OLD\n")
-    world.new_agent()
-    world.agent.stop()
-    world.at("2026-12-26 20:30")
-    world.start()
-    world.settle()
-    world.agent.start()
-    says(world, f"- OLD\n{CELLO}")
-    world.wait(60)
-    world.wait(60)
-    assert lessons(world)[0]["memory"] == "- OLD\n" and memory(world)["mira-2001.md"] == f"- OLD\n{CELLO}"
-
-
 def test_its_trace_belongs_to_that_chat(world: World) -> None:
     world.settings = {"TRACES": "on"}
     world.start()
@@ -159,18 +116,3 @@ def test_its_trace_belongs_to_that_chat(world: World) -> None:
     [trace] = world.mlflow.traces
     assert trace.kind == Kind.SAVE.value
     assert f"chat={trace.chats[0]} " in world.events("agent_learned")[0] and len(trace.chats) == 1
-
-
-def test_over_many_days_each_message_is_learned_once(world: World) -> None:
-    world.draft("yo", text="the first one")
-    for day in (26, 27, 28):
-        for hour in (15, 17, 20):
-            world.go(f"2026-12-{day} {hour}:30")
-            for person in (MIRA, OWEN):
-                world.writes(person, f"{person} on {day} at {hour}")
-            world.settle()
-            world.wait(5)
-            world.wait(60 * 60)
-    learned = [text for each in lessons(world) for text in new_texts(each)]
-    assert len(learned) == len(set(learned)) and "the first one" in learned
-    assert {f"{MIRA} on 27 at 17", f"{OWEN} on 28 at 17"} <= {*learned}

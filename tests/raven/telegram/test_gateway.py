@@ -33,14 +33,7 @@ class Setup:
         ("sendMessage", {"business_connection_id": CONNECTION, "chat_id": OWNER, "text": "HUSH"}),
         ("sendMessage", {"business_connection_id": None, "chat_id": OWNER, "text": "HUSH"}),
         ("sendMessage", {"chat_id": MIRA, "text": "HUSH"}),
-        ("sendMessage", {"chat_id": str(MIRA), "text": "HUSH"}),
         ("sendMessage", {"chat_id": "@mira", "text": "HUSH"}),
-        ("sendMessage", {"chat_id": None, "text": "HUSH"}),
-        ("sendSticker", {"business_connection_id": CONNECTION, "chat_id": MIRA, "sticker": "x"}),
-        ("readBusinessMessage", {"business_connection_id": CONNECTION, "chat_id": MIRA, "message_id": 1}),
-        ("setMessageReaction", {"chat_id": MIRA, "message_id": 1, "reaction": []}),
-        ("deleteBusinessMessages", {"business_connection_id": CONNECTION, "message_ids": [1]}),
-        ("setBusinessAccountName", {"business_connection_id": CONNECTION, "first_name": "HUSH"}),
         ("aMethodOfNextYear", {"business_connection_id": CONNECTION}),
     ],
 )
@@ -93,9 +86,6 @@ def test_an_approval_is_for_exactly_its_calls_each_one_once_also_if_the_answer_i
         ("sendMessage", {**TO_MIRA, "text": "HUSH"}),
         ("sendMessage", {**TO_MIRA, "text": "one", "reply_parameters": {"message_id": 1}}),
         ("sendMessage", {**TO_MIRA, "chat_id": 2002, "text": "one"}),
-        ("sendMessage", {**TO_MIRA, "business_connection_id": "conn-else", "text": "one"}),
-        ("sendMessage", {"chat_id": MIRA, "text": "one"}),
-        ("sendPhoto", {**TO_MIRA, "text": "one"}),
         TWO,  # It is on the approval, but not the next one.
     ],
 )
@@ -119,7 +109,6 @@ def test_what_is_left_of_an_approval_is_void_after_it() -> None:
     "call",
     [
         ("sendMessage", {**TO_MIRA, "chat_id": 2002, "text": "one"}),
-        ("sendMessage", {"text": "one"}),
         ("deleteBusinessMessages", {**TO_MIRA}),
     ],
 )

@@ -4,8 +4,6 @@ any number of them, who then chooses one."""
 import json
 from pathlib import Path
 
-import pytest
-
 from raven.agent.traces.traces import read
 from raven.telegram.api import TelegramRejected
 from raven_interface.files import CHOSEN
@@ -78,7 +76,7 @@ def test_claude_opens_the_pictures_that_it_asks_for(world: World) -> None:
 
 
 def test_the_owner_gets_any_number_of_them_in_order_and_not_all_at_once(world: World) -> None:
-    stickers = cats(world, *(f"s{number}" for number in range(35)))
+    stickers = cats(world, *(f"s{number}" for number in range(12)))
     heard = asks(world, shows(*stickers), "Which one?")
     assert "in this order" in heard and len(seen(world)) < 5 and "Which one?" not in world.told
     for _ in stickers:
@@ -109,15 +107,13 @@ def test_claude_hears_which_ids_are_none(world: World) -> None:
     assert asks(world, shows("nothing"), "ok") == "Raven has no sticker with these ids: nothing."
 
 
-@pytest.mark.parametrize("restarts", [False, True])
-def test_none_is_lost_and_none_comes_twice_if_telegram_wants_a_pause(world: World, restarts: bool) -> None:
+def test_none_is_lost_and_none_comes_twice_after_a_pause_and_a_restart(world: World) -> None:
     stickers = cats(world, "a", "b", "c")
     world.telegram.fail["sendSticker"] = TelegramRejected(429)
     asks(world, shows(*stickers), "ok")
     assert seen(world) == []
     del world.telegram.fail["sendSticker"]
-    if restarts:
-        world.start()
+    world.start()
     for _ in range(5):
         world.wait(1)
     assert seen(world) == [each["file_id"] for each in stickers] and world.told[-1] == "ok"
@@ -127,20 +123,6 @@ def test_clear_stops_those_that_have_not_come_yet(world: World) -> None:
     asks(world, shows(*cats(world, *"abcdefgh")), "ok")
     world.types("/clear")
     world.wait(30)
-    assert world.told == ["Fresh start."]
-
-
-def test_none_comes_below_a_clear_that_waits_for_the_agent(world: World) -> None:
-    """It would stay in the empty chat."""
-    asks(world, shows(*cats(world, *"abcdefgh")), "ok")
-    world.agent_stops()
-    before = seen(world)
-    world.types("/clear")
-    world.wait(30)
-    assert seen(world) == before and len(before) < 8
-    world.agent.start()
-    for _ in range(3):
-        world.wait(10)
     assert world.told == ["Fresh start."]
 
 

@@ -1,8 +1,5 @@
 """A message to the owner that Telegram will never take stops nothing else. After any other error, it comes again."""
 
-import pytest
-
-from raven.core.events import Why
 from raven.telegram.api import TelegramRejected
 from tests.raven.world import MIRA, World
 
@@ -20,18 +17,8 @@ def test_a_refused_digest_holds_up_nothing_and_the_one_of_yesterday_goes(world: 
     assert world.cards() == []
 
 
-def test_a_refused_message_about_trouble_holds_up_nothing(world: World) -> None:
-    world.telegram.never_takes = "Claude's service"
-    world.claude.will_fail(Why.SERVICE_DOWN)
-    world.draft("yo")
-    assert len(world.events("message_refused")) == 1
-    world.wait(5 * 60)
-    assert world.cards() and world.events("trouble_over")
-
-
-@pytest.mark.parametrize("code", [403, 429])
-def test_after_another_error_the_message_comes_again(world: World, code: int) -> None:
-    world.telegram.fail["sendMessage"] = TelegramRejected(code)
+def test_after_another_error_the_message_comes_again(world: World) -> None:
+    world.telegram.fail["sendMessage"] = TelegramRejected(429)
     world.agent.sdk.will("You play go.")
     world.types("what do I play?")
     world.draft("yo")

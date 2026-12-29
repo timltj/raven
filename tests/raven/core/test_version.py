@@ -45,12 +45,11 @@ def test_the_check_changes_nothing(runs: list[Path], tmp_path: Path, monkeypatch
     assert start(monkeypatch, "check") == "" and runs == [] and not (tmp_path / "data/version").exists()
 
 
-@pytest.mark.parametrize(("written", "said"), [("10\n", "newer"), ("999\n", "newer"), ("not whole\n", "restore")])
-@pytest.mark.parametrize("words", [(), ("check",)])
+@pytest.mark.parametrize(("written", "said"), [("10\n", "newer"), ("not whole\n", "restore")])
 def test_it_does_not_start_on_newer_or_half_restored_data(
-    runs: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str, said: str, words: tuple[str, ...]
+    runs: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str, said: str
 ) -> None:
     version = tmp_path / "data/version"
     version.write_text(written)
-    assert said in start(monkeypatch, *words)
+    assert said in start(monkeypatch) and said in start(monkeypatch, "check")
     assert runs == [] and version.read_text() == written

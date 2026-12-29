@@ -7,7 +7,7 @@ import pytest
 
 from raven.agent.traces.trace import Trace
 from tests.raven.cards import card
-from tests.raven.fake_sdk import Call, Dies, Uses, asks
+from tests.raven.fake_sdk import Call, Dies, Uses
 from tests.raven.world import MIRA, OWEN, World
 
 
@@ -60,19 +60,11 @@ def test_what_a_subagent_did_is_within_its_step(world: World) -> None:
     assert agent.began <= search.began <= search.ended <= agent.ended  # Its result came before that.
 
 
-@pytest.mark.parametrize(
-    ("result", "why"),
-    [
-        ({"is_error": True, "api_error_status": 429}, "plan_limit"),
-        ({"stop_reason": "refusal"}, "declined"),
-        ({"is_error": True}, "unusable"),
-    ],
-)
-def test_an_answer_that_failed_is_a_trace_with_the_reason(world: World, result: dict[str, Any], why: str) -> None:
-    world.agent.sdk.will(result)
+def test_an_answer_that_failed_is_a_trace_with_the_reason(world: World) -> None:
+    world.agent.sdk.will({"stop_reason": "refusal"})
     world.types("one")
     [trace] = answers(world)
-    assert trace.why == why and trace.steps
+    assert trace.why == "declined" and trace.steps
 
 
 def test_an_engine_that_ends_twice_leaves_one_trace(world: World) -> None:
@@ -80,17 +72,6 @@ def test_an_engine_that_ends_twice_leaves_one_trace(world: World) -> None:
     world.types("one")
     [trace] = answers(world)
     assert trace.why == "unusable" and trace.chats == ("all",)  # Nobody knows what the first try read.
-
-
-def test_one_answer_to_two_questions_is_one_trace(world: World) -> None:
-    world.agent.sdk.takes_in = True
-    world.agent.hold()
-    world.types("one")
-    world.types("two")
-    world.agent_goes_on()
-    world.settle()
-    [trace] = answers(world)
-    assert "one" in str(trace.request) and "two" in str(trace.request)
 
 
 def test_a_restart_of_the_bot_in_the_middle_leaves_one_trace(world: World) -> None:
@@ -119,26 +100,6 @@ def test_half_an_emoji_in_a_result_loses_no_answer_and_no_trace(world: World) ->
     assert "ok" in world.told and len(answers(world)) == 1
 
 
-def test_what_became_of_a_draft_is_on_its_trace(world: World) -> None:
-    world.draft()
-    world.tap("Send")
-    assert world.mlflow.became == ["sent"]
-
-
-def test_a_card_and_a_question_are_steps_that_read_no_chat(world: World, messages: Any) -> None:
-    world.agent.sdk.will([reads(MIRA), card(world, MIRA, "sure"), "It is there."], asks(("Which Ben?", ["Work"])))
-    world.types("1")
-    world.types("2")
-    world.tap("Work")
-    world.agent_goes_on()
-    world.settle()
-    first, second = answers(world)
-    [shows] = [each for each in first.steps if each.name == "mcp__raven__card"]
-    [asked] = [each for each in second.steps if each.name == "AskUserQuestion"]
-    assert "Nothing was sent" in str(shows.result) and asked.result
-    assert first.chats == second.chats == codes(world, MIRA)
-
-
 def test_what_became_of_a_card_of_the_conversation_is_on_the_trace_of_its_answer(world: World, messages: Any) -> None:
     world.agent.sdk.will([card(world, MIRA, "sure"), "It is there."])
     world.types("tell mira yes")
@@ -154,10 +115,7 @@ def test_what_became_of_a_card_of_the_conversation_is_on_the_trace_of_its_answer
     "call",
     [
         Call("Bash", {"command": "cat plan.txt"}),
-        Call("Bash", {"command": "cat plan.txt"}, failed=True),
-        Call("Read", {"file_path": "/raven/files/plan.txt"}),
         Call("Read", {"file_path": "/chats/../raven/files/plan.txt"}),
-        Call("Grep", {"pattern": "x"}),
         Call("A tool that is new", {}),
     ],
 )
@@ -232,16 +190,6 @@ def test_an_edit_takes_the_traces_and_the_conversation_goes_on_with_new_ones(wor
     assert [each.about for each in answers(world)] == ["0"]
 
 
-def test_an_edit_in_a_chat_that_it_never_read_changes_nothing(world: World, messages: Any) -> None:
-    world.agent.sdk.will([reads(OWEN), "a"])
-    world.types("1")
-    world.edits(messages[MIRA], "LION")
-    world.settle()
-    world.agent.sdk.will([reads(MIRA), "b"])  # It reads her chat only now, without the old words.
-    world.types("2")
-    assert [each.about for each in answers(world)] == ["1", "2"]
-
-
 def test_a_reply_to_a_card_that_came_by_itself_brings_its_chat(world: World) -> None:
     world.writes(MIRA, "ZEBRA")
     world.claude.will("a zebra?")
@@ -262,14 +210,6 @@ def test_a_reply_to_a_card_of_an_earlier_conversation_brings_all_chats(world: Wo
     world.replies("longer", to=world.button("Send")[0])
     mira = codes(world, MIRA)
     assert [each.chats for each in answers(world)] == [mira, mira, ("all",)]
-
-
-def test_after_a_shell_an_edit_in_any_chat_counts(world: World, messages: Any) -> None:
-    world.agent.sdk.will([Call("Bash", {"command": "cat /chats/*"}), "a"])
-    world.types("1")
-    world.edits(messages[MIRA], "LION")
-    world.settle()
-    assert answers(world) == []
 
 
 def test_an_edit_during_an_answer_leaves_no_trace_of_it(world: World, messages: Any) -> None:

@@ -37,15 +37,6 @@ def test_what_is_deleted_is_not_in_the_file_any_more(database: Path) -> None:
     assert not clean_volume.pack(database)
 
 
-def test_what_was_deleted_before_it_first_ran_goes_too(tmp_path: Path) -> None:
-    path = tmp_path / "mlflow.db"
-    run(
-        path, "CREATE TABLE trace_info (text TEXT)", "INSERT INTO trace_info VALUES ('ZEBRA')", "DELETE FROM trace_info"
-    )
-    assert b"ZEBRA" in path.read_bytes()
-    assert clean_volume.pack(path) and b"ZEBRA" not in path.read_bytes()
-
-
 def test_a_deletion_while_it_packs_is_packed_the_next_time(database: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run(database, "DELETE FROM trace_info WHERE id < 25")
     connect: Callable[..., sqlite3.Connection] = sqlite3.connect

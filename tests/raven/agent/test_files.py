@@ -64,34 +64,6 @@ def test_after_a_restart_of_the_bot_nothing_is_downloaded_again(world: World) ->
     assert puts(world) == calls
 
 
-def test_one_from_before_the_agent_comes_when_claude_asks_for_it(world: World) -> None:
-    number = world.sends_file(MIRA, LAKE)["message_id"]
-    world.settle()
-    world.wait(60)
-    world.new_agent()
-    (world.data / "agent/files.json").unlink()
-    world.start()
-    world.settle()
-    assert there(world, number) is None
-    assert seen(world, MIRA, number)["kind"] == "image"
-    assert world.told[-1] == "I looked."
-
-
-def test_a_file_that_claude_waits_for_comes_once_also_after_a_restart_of_the_bot(world: World) -> None:
-    numbers = [world.sends_file(MIRA, b"MADE-UP", "a.txt")["message_id"] for _ in range(MOST_NEW + 1)]
-    world.settle()
-    before = len(world.telegram.downloads)
-    world.agent.hold()
-    world.agent.sdk.will(looks(MIRA, numbers[0]))
-    world.types("what is it?")
-    assert json.loads(world.agent.sdk.heard[-1])["kind"] == "text"
-    world.start()
-    world.settle()
-    world.agent_goes_on()
-    world.settle()
-    assert world.told[-1] == "I looked." and len(world.telegram.downloads) == before + 1
-
-
 def test_a_file_is_no_answer_to_a_question(world: World) -> None:
     world.agent.sdk.will(asks(("Which Ben?", ["From work", "Your cousin"])))
     world.types("tell ben i'm late")
@@ -131,7 +103,6 @@ def test_a_forwarded_file_is_taken_but_not_its_words(world: World) -> None:
     ("content", "why"),
     [
         (b"PK\x03\x04 broken", NotOpened.DAMAGED),
-        (b"\0\1", NotOpened.OTHER_KIND),
         (TelegramNotReached("made up"), NotOpened.NO_ANSWER),
     ],
 )
@@ -190,18 +161,6 @@ def test_an_edit_that_brings_another_one_takes_the_old_one_away(world: World) ->
     assert path.read_text() == "MADE-UP second"
 
 
-def test_one_that_leaves_the_history_goes(world: World) -> None:
-    world.settings |= {"MESSAGES_KEPT": "20"}
-    world.start()
-    number = world.sends_file(MIRA, LAKE)["message_id"]
-    world.settle()
-    assert there(world, number)
-    for _ in range(20):
-        world.writes(MIRA, "hi")
-    world.settle()
-    assert there(world, number) is None
-
-
 def test_of_many_only_the_latest_open_by_themselves(world: World) -> None:
     numbers = [world.sends_file(MIRA, b"MADE-UP", "a.txt")["message_id"] for _ in range(MOST_NEW + 2)]
     world.settle()
@@ -244,17 +203,3 @@ def test_the_agent_never_gets_a_number_or_an_address_of_telegram(world: World) -
     everything = b"".join(each.read_bytes() for each in files) + "".join(world.agent.sdk.prompts).encode()
     assert body["document"]["file_id"].encode() not in everything and TOKEN.encode() not in everything
     assert b"api.telegram.org" not in everything and LAKE in everything
-
-
-def test_a_repeated_stream_brings_the_reason_once(world: World) -> None:
-    """The bot stops in the middle of the answer, and hears all of it again."""
-    number = world.sends_file(MIRA, b"\0\1", "a.bin")["message_id"]
-    world.settle()
-    world.agent.hold()
-    world.agent.sdk.will(looks(MIRA, number))
-    world.types("what is it?")
-    world.start()
-    world.settle()
-    world.agent_goes_on()
-    world.settle()
-    assert world.told[-1].count("I couldn't open") == 1

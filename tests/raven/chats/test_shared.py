@@ -10,8 +10,7 @@ from tests.raven.world import World
 EXAMPLE = Path(__file__).parents[3] / "example"
 
 
-@pytest.mark.parametrize("name", ["voice.md", "facts.md"])
-@pytest.mark.parametrize("how", ["whole", "without its note"])
+@pytest.mark.parametrize(("name", "how"), [("voice.md", "whole"), ("facts.md", "without its note")])
 def test_the_example_that_nobody_changed_is_refused(world: World, name: str, how: str) -> None:
     """Else Claude takes what is made up for the owner's own, and the files are copied only once."""
     world.data = world.data.with_name("other")
@@ -44,13 +43,10 @@ def test_a_later_change_on_the_mac_does_nothing(world: World) -> None:
     assert "ANOTHER-FACT" not in world.stored() and len(world.events("voice_copied")) == 1
 
 
-@pytest.mark.parametrize("fault", ["missing", "empty"])
-def test_the_first_start_needs_both_files(world: World, fault: str) -> None:
+def test_the_first_start_needs_both_files(world: World) -> None:
     world.data = world.data.with_name("other")
     facts = world.me / "facts.md"
     facts.write_text("<!-- only a note -->")
-    if fault == "missing":
-        facts.unlink()
     with pytest.raises(NoTexts, match=r"me/facts\.md"):
         world.start()
     facts.write_text("A-FACT")

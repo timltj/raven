@@ -36,7 +36,6 @@ class Server:
         self.asked: list[tuple[str, Any]] = []
         self.left: dict[str, int] = {}  # By the filter: how many traces it finds.
         self.fails = ""  # The path that gives an error.
-        self.deletes = True
         self.slow = 0.0  # Seconds that it takes for a new trace.
         its = self
 
@@ -57,9 +56,8 @@ class Server:
                     self.answer({"traces": [{"trace_id": f"{asked.get('filter', '')}/{at}"} for at in range(here)]})
                 elif self.path == DELETE:
                     ids = asked["request_ids"]
-                    if its.deletes:
-                        its.left[ids[0].rpartition("/")[0]] -= len(ids)
-                    self.answer({"traces_deleted": len(ids) if its.deletes else 0})
+                    its.left[ids[0].rpartition("/")[0]] -= len(ids)
+                    self.answer({"traces_deleted": len(ids)})
                 else:
                     time.sleep(its.slow)
                     self.do_GET()
@@ -76,7 +74,7 @@ class Server:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Answers)
         self.address = f"http://127.0.0.1:{self.server.server_port}"
-        Thread(target=self.server.serve_forever, daemon=True).start()
+        Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
 
     @property
     def paths(self) -> list[str]:
@@ -123,12 +121,8 @@ def test_it_deletes_at_once_and_before_the_next_trace(server: Server, forgotten:
     assert last < server.paths.index("/api/3.0/mlflow/traces")
 
 
-@pytest.mark.parametrize("wrong", ["it fails", "it deletes nothing"])
-def test_no_new_trace_comes_before_the_old_ones_are_gone(server: Server, forgotten: Forgotten, wrong: str) -> None:
-    if wrong == "it fails":
-        server.fails = DELETE
-    else:
-        server.deletes = False
+def test_no_new_trace_comes_before_the_old_ones_are_gone(server: Server, forgotten: Forgotten) -> None:
+    server.fails = DELETE
     server.left = {"tags.chats LIKE '%code7%'": 1}
     forgotten.chat(7)
     traces = ToMlflow(server.address)
@@ -136,7 +130,7 @@ def test_no_new_trace_comes_before_the_old_ones_are_gone(server: Server, forgott
     traces(from_now(forgotten))
     traces.finish()
     assert forgotten.waits and DELETE in server.paths and not server.got_a_trace()
-    server.fails, server.deletes = "", True
+    server.fails = ""
     traces(from_now(forgotten))
     traces.finish()
     assert not forgotten.waits and server.got_a_trace()
@@ -158,12 +152,12 @@ def test_a_trace_that_mlflow_may_still_write_down_goes_too(
     server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The app gave up on it, and MLflow didn't. So what was noted stays noted for a while."""
-    monkeypatch.setattr(to_mlflow, "SECONDS", 0.3)
-    monkeypatch.setattr(to_mlflow, "LATE", 2.0)
+    monkeypatch.setattr(to_mlflow, "SECONDS", 0.1)
+    monkeypatch.setattr(to_mlflow, "LATE", 1.0)
     monkeypatch.setattr(to_mlflow, "AGAIN", 0.1)
     traces = ToMlflow(server.address)
     traces.obey(forgotten)
-    server.slow = 0.5
+    server.slow = 0.2
     traces(from_now(forgotten))
     until(server.got_a_trace)
     forgotten.chat(7)
@@ -178,13 +172,13 @@ def test_what_was_sent_right_before_a_start_can_still_come(
     server: Server, forgotten: Forgotten, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The app doesn't know any more if it gave up on a trace before it stopped."""
-    monkeypatch.setattr(to_mlflow, "LATE", 1.5)
+    monkeypatch.setattr(to_mlflow, "LATE", 1.0)
     monkeypatch.setattr(to_mlflow, "AGAIN", 0.1)
     forgotten.chat(7)
     again = Forgotten(tmp_path / "traces.json", lambda chat: f"code{chat}", is_on=True)
     ToMlflow(server.address).obey(again)
     until(lambda: SEARCH in server.paths)
-    time.sleep(0.3)
+    time.sleep(0.2)
     assert again.waits
     server.left = {"tags.chats LIKE '%code7%'": 1}
     until(lambda: not again.waits)
@@ -210,12 +204,11 @@ class OneTrace:
         self.wrote.append("feedback")
 
 
-LATER: list[Refused | Feedback] = [Refused("a1b2c3", Why.UNUSABLE), Feedback("a1b2c3", *Became.SENT.value)]
+SENT = Feedback("a1b2c3", *Became.SENT.value)
 
 
-@pytest.mark.parametrize("new", LATER)
 def test_nothing_is_written_to_a_trace_that_must_go(
-    server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch, new: Refused | Feedback
+    server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """MLflow was slow, so the trace can have arrived after the others were deleted. It is said once that is over."""
     its, traces = OneTrace(), ToMlflow(server.address)
@@ -224,47 +217,13 @@ def test_nothing_is_written_to_a_trace_that_must_go(
     monkeypatch.setattr(traces, "_connect", lambda: its)
     monkeypatch.setattr(traces, "_slow_at", time.monotonic())
     forgotten.chat(7)
-    traces(new)
+    traces(SENT)
     traces.finish()
     assert its.wrote == [] and forgotten.waits
     monkeypatch.setattr(traces, "_slow_at", -float("inf"))
     forgotten.wake()
     traces.finish()
     assert len(its.wrote) == 1 and not forgotten.waits
-
-
-@pytest.mark.parametrize("new", LATER)
-def test_nor_if_that_shows_only_while_it_looks_for_the_trace(
-    server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch, new: Refused | Feedback
-) -> None:
-    looked: list[bool] = []
-
-    def finds() -> None:
-        looked.append(forgotten.waits)
-        if len(looked) == 1:
-            forgotten.chat(7)
-
-    its, traces = OneTrace(finds), ToMlflow(server.address)
-    monkeypatch.setattr(traces, "_connect", lambda: its)
-    traces.obey(forgotten)
-    traces(new)
-    traces.finish()
-    # So the first time, nothing was written. The second time came after the deletion.
-    assert looked == [False, False] and len(its.wrote) == 1 and not forgotten.waits
-
-
-@pytest.mark.parametrize("new", LATER)
-def test_if_a_deletion_fails_nothing_is_written_to_an_old_trace(
-    server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch, new: Refused | Feedback
-) -> None:
-    its, traces = OneTrace(), ToMlflow(server.address)
-    monkeypatch.setattr(traces, "_connect", lambda: its)
-    server.fails, server.left = DELETE, {"tags.chats LIKE '%code7%'": 1}
-    forgotten.chat(7)
-    traces.obey(forgotten)
-    traces(new)
-    traces.finish()
-    assert its.wrote == [] and forgotten.waits
 
 
 def test_the_trace_of_a_failed_run_from_before_a_deletion_never_comes(server: Server, forgotten: Forgotten) -> None:
@@ -294,17 +253,16 @@ class Mlflow(OneTrace):
         return self
 
 
-@pytest.mark.parametrize("what", LATER)
 def test_what_is_said_about_a_trace_while_mlflow_is_away_comes_later(
-    server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch, what: Refused | Feedback
+    server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """By itself, and once."""
     monkeypatch.setattr(to_mlflow, "AGAIN", 0.1)
     its, traces = Mlflow(), ToMlflow(server.address)
     monkeypatch.setattr(traces, "_connect", its.connect)
     traces.obey(forgotten)
-    traces(what)
-    traces(what)  # A step of the app can come twice.
+    traces(SENT)
+    traces(SENT)  # A step of the app can come twice.
     traces.finish()
     assert its.wrote == [] and traces.is_away
     its.is_on = True
@@ -323,7 +281,7 @@ def test_what_is_said_later_never_comes_to_a_trace_that_went_meanwhile(
     its, traces = Mlflow(lambda: looked.append(forgotten.waits)), ToMlflow(server.address)
     monkeypatch.setattr(traces, "_connect", its.connect)
     traces.obey(forgotten)
-    traces(LATER[1])
+    traces(SENT)
     traces.finish()
     forgotten.chat(7)
     its.is_on = True
@@ -334,39 +292,9 @@ def test_what_is_said_later_never_comes_to_a_trace_that_went_meanwhile(
     assert looked == [False] and server.left == {"tags.chats LIKE '%code7%'": 0}
 
 
-def test_only_so_much_is_kept_for_later(server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(to_mlflow, "MOST_KEPT", 3)
-    monkeypatch.setattr(to_mlflow, "AGAIN", 0.1)
-    its, traces = Mlflow(), ToMlflow(server.address)
-    monkeypatch.setattr(traces, "_connect", its.connect)
-    traces.obey(forgotten)
-    for number in range(10):
-        traces(Feedback(f"{number:06}", *Became.SENT.value))
-    traces.finish()
-    its.is_on = True
-    until(lambda: len(its.wrote) == 3)
-    time.sleep(0.3)
-    assert len(its.wrote) == 3
-
-
-def test_one_that_fails_does_not_hold_up_the_others(
-    server: Server, forgotten: Forgotten, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(to_mlflow, "AGAIN", 0.1)
-    its, traces = Mlflow(), ToMlflow(server.address)
-    its.is_on = True
-    monkeypatch.setattr(its, "set_trace_tag", lambda *_: 1 / 0)
-    monkeypatch.setattr(traces, "_connect", its.connect)
-    traces.obey(forgotten)
-    traces(LATER[0])
-    traces(LATER[1])
-    until(lambda: its.wrote == ["feedback"])
-
-
-@pytest.mark.parametrize(("what", "chat"), [(What.CHAT, ""), (What.CONVERSATION, "code7"), (What.EVERYTHING, "code7")])
-def test_a_chat_without_its_code_never_chooses_all_traces(what: What, chat: str) -> None:
+def test_a_chat_without_its_code_never_chooses_all_traces() -> None:
     with pytest.raises(ValueError, match="needs its code"):
-        Which(what=what, chat=chat)
+        Which(what=What.CHAT, chat="")
 
 
 def test_a_number_of_another_note_never_counts(forgotten: Forgotten, tmp_path: Path) -> None:

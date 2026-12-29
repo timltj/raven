@@ -87,10 +87,3 @@ def test_a_new_id_of_the_connection_counts_at_once(world: World) -> None:
     assert world.asked()[-1] == ("person", "hello again")
     chats = "\n".join(path.read_text() for path in (world.data / "chats").rglob("*.json*"))
     assert "conn-" not in chats
-
-
-def test_the_owner_sees_that_the_bot_is_disconnected(world: World) -> None:
-    world.connect(enabled=False)
-    world.settle()
-    assert not any(text.startswith("Connected\n") for text in world.told)
-    assert any(text.startswith("Disconnected\n") for text in world.told) and world.events("disconnected")

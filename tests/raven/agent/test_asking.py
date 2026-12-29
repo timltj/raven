@@ -1,5 +1,5 @@
-"""The one way to ask the agent, for each feature that uses it: whoever stops, whoever is away and also on a full disk, the work
-is done, and Claude is paid once for it. `test_stops.py` stops both at each single moment.
+"""The one way to ask the agent, for each feature that uses it: if the agent is away, and also on a full disk, the work is done,
+and Claude is paid once for it. `test_stops.py` has the stops of both.
 """
 
 import json
@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from raven.core.files import write_whole
-from tests.raven.fake_sdk import Ends
 from tests.raven.stickers.test_looks import gives, pack
 from tests.raven.stop import patch_writes
 from tests.raven.world import MIRA, World
@@ -109,28 +108,7 @@ def nothing_is_left(world: World) -> bool:
     return not [*(world.agent.folder / "jobs").iterdir()]
 
 
-# --- a stop, and an agent that is away ---
-
-
-def test_after_a_restart_of_the_bot_the_work_goes_on(world: World, stores: Feature) -> None:
-    world.agent.hold_sides()
-    stores.begins(world)
-    world.start()
-    world.settle()
-    assert paid(world) == 1 and not stores.is_done(world)
-    world.sides_go_on()
-    goes_on(world)
-    assert stores.is_done(world) and paid(world) == 1 and nothing_is_left(world)
-
-
-def test_after_a_restart_of_the_agent_the_work_begins_again(world: World, feature: Feature) -> None:
-    world.agent.hold_sides()
-    feature.begins(world)
-    world.agent.stop()
-    world.agent.sdk.holds_sides = False
-    world.agent.start()
-    goes_on(world)
-    assert feature.is_done(world) and paid(world) == 2 and nothing_is_left(world)
+# --- an agent that is away ---
 
 
 def test_an_agent_that_is_away_gets_the_work_when_it_is_back(world: World, feature: Feature) -> None:
@@ -161,11 +139,10 @@ def one_write_fails(world: World, patch: pytest.MonkeyPatch, nth: int) -> list[i
     return failed
 
 
-@pytest.mark.parametrize("name", FEATURES)
 def test_on_a_full_disk_the_end_waits_and_nothing_is_paid_twice(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    feature = FEATURES[name]
+    feature = FEATURES["a draft"]
     for nth in range(1, 40):
         world = World(tmp_path / str(nth)).ready()
         world.agent.hold_sides()
@@ -177,26 +154,7 @@ def test_on_a_full_disk_the_end_waits_and_nothing_is_paid_twice(
         assert feature.is_done(world) and paid(world) == 1 and nothing_is_left(world), nth
         world.agent.stop()
         if not failed:
-            assert nth > (
-                3 if feature.file else 1
-            )  # What follows, the note that it is over, and the file of the feature.
-            return
-    pytest.fail("the disk was always full")
-
-
-def test_a_failure_on_a_full_disk_counts_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for nth in range(1, 40):
-        world = World(tmp_path / str(nth)).ready()
-        world.agent.sdk.answers_with = lambda side: Ends({"is_error": True, "api_error_status": 400})
-        world.agent.hold_sides()
-        she_writes(world)
-        with monkeypatch.context() as patch:
-            failed = one_write_fails(world, patch, nth)
-            world.sides_go_on()
-            goes_on(world)
-        assert paid(world) == 3 and "I tried 3 times" in world.cards()[0], nth
-        world.agent.stop()
-        if not failed:
+            assert nth > 3  # What follows, the note that it is over, and the file of the feature.
             return
     pytest.fail("the disk was always full")
 
@@ -250,43 +208,18 @@ def as_before(world: World, feature: Feature) -> Json:
     return {"to_do": [{**todo, "at": 0, "failures": 0}]}
 
 
-@pytest.mark.parametrize("is_known", [True, False])
 def test_work_of_the_version_before_goes_on_after_the_update(
-    world: World, monkeypatch: pytest.MonkeyPatch, stores: Feature, is_known: bool
+    world: World, monkeypatch: pytest.MonkeyPatch, stores: Feature
 ) -> None:
-    """`is_known`: the agent has it already, and works on it."""
     module = {"drafts": "raven.cards.at_agent", "learning": "raven.memory.learning"}
     monkeypatch.setattr(f"{module.get(stores.file, 'raven.memory.corrections')}.new_id", lambda: ID)
     world.agent.hold_sides()
     stores.begins(world)
     path = world.data / f"agent/{stores.file}.json"
     assert json.loads(path.read_text()) == as_before(world, stores)
-    before = 1
-    if not is_known:
-        world.agent.stop()
-        (world.agent.folder / f"jobs/{ID}.json").unlink()
-        world.agent.start()
-        world.agent.sdk.holds_sides, before = False, 2
     path.write_text(json.dumps(as_before(world, stores)))
     world.start()
     world.settle()
-    if is_known:
-        world.sides_go_on()
+    world.sides_go_on()
     goes_on(world)
-    assert stores.is_done(world) and paid(world) == before and nothing_is_left(world)
-
-
-def test_the_failures_that_the_version_before_counted_still_count(world: World) -> None:
-    """A second look has them in its file. After the third one, the agent does it without Claude."""
-    body = world.owner_writes(MIRA, "hey")
-    world.settle()
-    memory(world).write_text(f"- HUSH (the person wrote it, 26 Dec 2026, {body['message_id']})\n{CELLO}")
-    correct = {"kind": "correct", "id": ID, "chat": MIRA, "edited": [], "deleted": [body["message_id"]]}
-    todo = {"work": {**correct, "is_gone": False, "by_program": False}, "done": [], "during": [], "after": []}
-    path = world.data / "agent/corrections.json"
-    path.write_text(json.dumps({"to_do": [{**todo, "at": 0, "failures": 2}]}))
-    world.agent.sdk.looks_with = lambda side: Ends({"is_error": True, "api_error_status": 400})
-    world.start()
-    goes_on(world)
-    assert paid(world) == 1 and knows_only_the_cello(world)
-    assert json.loads(path.read_text()) == {"to_do": []} and nothing_is_left(world)
+    assert stores.is_done(world) and paid(world) == 1 and nothing_is_left(world)

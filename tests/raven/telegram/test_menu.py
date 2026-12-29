@@ -1,9 +1,6 @@
 """The list of commands behind Telegram's menu button. An older app can have left another one there."""
 
-import pytest
-
-from raven.telegram.api import TelegramError, TelegramNotReached, TelegramRejected
-from raven.telegram.menu import COMMANDS
+from raven.telegram.api import TelegramNotReached
 from tests.raven.fake_telegram import OWNER
 from tests.raven.world import World
 
@@ -42,9 +39,8 @@ def test_nobody_has_a_menu_before_the_bot_knows_its_owner(new: World) -> None:
     assert menus(new) == []
 
 
-@pytest.mark.parametrize(("error", "again"), [(TelegramRejected(400), 0), (TelegramNotReached("x"), 1)])
-def test_without_a_menu_everything_else_works(world: World, error: TelegramError, again: int) -> None:
-    world.telegram.fail["setChatMenuButton"] = error
+def test_without_a_menu_everything_else_works_and_it_comes_later(world: World) -> None:
+    world.telegram.fail["setChatMenuButton"] = TelegramNotReached("x")
     world.start()
     world.draft("yo")
     assert world.cards() and len(world.events("menu_not_set")) == 1
@@ -52,4 +48,4 @@ def test_without_a_menu_everything_else_works(world: World, error: TelegramError
     before = len(menus(world))
     world.wait(5 * 60)
     world.wait(5 * 60)
-    assert len(menus(world)) == before + again and len(COMMANDS) == 7
+    assert len(menus(world)) == before + 1

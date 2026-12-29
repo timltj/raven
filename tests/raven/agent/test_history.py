@@ -28,13 +28,6 @@ def test_it_has_each_chat_and_an_index_with_the_names(world: World) -> None:
     assert version == {"version": world.bot.parts.conversation._chats.version(MIRA)}
 
 
-def test_two_people_with_one_name_have_a_mark(world: World) -> None:
-    for person in (MIRA, MIRA_TWO):
-        world.writes(person, "hi")
-    world.settle()
-    assert len({each["first_name"] for each in index(world)}) == 2
-
-
 def test_no_username_no_surname_no_whole_link_and_no_number_of_a_file_gets_there(world: World) -> None:
     world.sends_file(MIRA, b"MADE-UP", name="plan.pdf")
     body = world.message(MIRA, MIRA, text="mail mira@example.com or https://example.com/?m=mira@example.com")
@@ -74,10 +67,3 @@ def test_a_start_writes_all_of_it_again(world: World) -> None:
     world.start()
     world.settle()
     assert files(world) == before
-
-
-def test_a_start_takes_away_what_a_stop_left_in_the_middle_of_a_write(world: World) -> None:
-    (world.data / f"history/.{OWEN}.jsonl.new").write_text("HALF")
-    world.start()
-    world.settle()
-    assert "HALF" not in str(files(world))

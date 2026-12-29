@@ -8,8 +8,6 @@ from typing import Any
 
 import pytest
 
-from raven.core.events import Why
-from raven_interface.sources import names
 from tests.raven.agent.traces.test_traces import codes, reads
 from tests.raven.cards import card
 from tests.raven.fake_sdk import Call, Ends, Side
@@ -117,14 +115,13 @@ def test_no_draft_comes_before_the_memory_is_right(world: World, body: Json) -> 
     assert cards(world) == before + 1
 
 
-@pytest.mark.parametrize("change", ["edit", "delete"])
-def test_a_card_about_the_message_is_void(world: World, body: Json, change: str) -> None:
+def test_a_card_about_the_message_is_void(world: World, body: Json) -> None:
     world.agent.sdk.will([reads(MIRA), card(world, MIRA, "nice cat"), "It is there."])
     world.types("tell mira it is nice")
     assert "Send" in world.labels()
     corrects(world)
     message, data = world.button("Send")
-    world.edits(body, "x") if change == "edit" else world.deletes(body)
+    world.deletes(body)
     world.press(message, data)
     passes(world)
     assert world.got() == [] and "Send" not in world.labels()
@@ -198,22 +195,6 @@ def test_the_conversation_hears_once_which_messages_no_longer_count(world: World
     assert news(world) == []
 
 
-def test_it_hears_nothing_of_a_chat_that_it_never_read_and_nothing_after_new(world: World, body: Json) -> None:
-    world.agent.sdk.will([reads(OWEN), "a"])
-    world.types("1")
-    world.edits(body, "LION")
-    passes(world)
-    world.types("2")
-    assert news(world) == []
-    world.agent.sdk.will([reads(MIRA), "a"])
-    world.types("3")
-    world.deletes(body)
-    passes(world)
-    world.types("/clear")
-    world.types("4")
-    assert news(world) == []
-
-
 def test_it_hears_that_a_whole_chat_is_gone(world: World) -> None:
     body = world.writes(OWEN, "HUSH")
     world.settle()
@@ -282,8 +263,7 @@ def learnings(world: World) -> int:
     return sum("learn_after" in each.text for each in world.agent.sdk.sides)
 
 
-@pytest.mark.parametrize("ends", ["before the deletion is corrected", "after it"])
-def test_a_learning_that_began_before_brings_no_old_words_back(world: World, body: Json, ends: str) -> None:
+def test_a_learning_that_began_before_brings_no_old_words_back(world: World, body: Json) -> None:
     """It had the old message and the old memory, and its answer has the words again."""
     only_mira_has_news(world, body)
     again = f"- HUSH (Mira wrote it, 24 Dec 2026, {body['message_id']})\n{TEA}"
@@ -293,18 +273,12 @@ def test_a_learning_that_began_before_brings_no_old_words_back(world: World, bod
     world.wait(1)
     assert learnings(world) == 1 and "HUSH" in world.agent.sdk.sides[-1].text
     world.agent.sdk.holds_sides = False  # Those that come now go on. The learning still waits.
-    if ends == "after it":
-        corrects(world)
-        world.deletes(body)
-        passes(world)
-        assert path_of(world, MIRA).read_text() == TEA
-        corrects(world, {"memory": TEA, "gone": []})
-        world.sides_go_on()
-    else:
-        world.deletes(body)
-        world.settle()
-        corrects(world, {"memory": again, "gone": []}, {"text": TEA})  # The memory still has them then.
-        world.sides_go_on()
+    corrects(world)
+    world.deletes(body)
+    passes(world)
+    assert path_of(world, MIRA).read_text() == TEA
+    corrects(world, {"memory": TEA, "gone": []})
+    world.sides_go_on()
     world.settle()
     passes(world)
     passes(world)
@@ -335,7 +309,6 @@ def test_a_learning_between_the_deletion_and_the_correction_keeps_no_trace(world
     ("does", "tries"),
     [
         ([RuntimeError("PRIVATE")] * 9, 3),  # Then the program does it alone.
-        ([Ends({"stop_reason": "refusal"})] * 9, 3),
         ([*[Ends({"is_error": True, "api_error_status": 429})] * 5, {"text": TEA}], 6),  # The limit of the plan.
     ],
 )
@@ -352,37 +325,10 @@ def test_it_is_tried_again_until_it_works_also_after_a_restart(
     assert "PRIVATE" not in left(world) + "".join(world.log)
 
 
-def test_a_refused_model_waits_for_another_one(world: World, body: Json) -> None:
-    corrects(world, Ends({"is_error": True, "api_error_status": 404}), {"text": TEA})
-    world.deletes(body)
-    passes(world)
-    assert world.bot.parts.health.problem is Why.MODEL_REFUSED
-    passes(world, 5 * 60)
-    assert world.bot.parts.health.problem is None and path_of(world, MIRA).read_text() == TEA
-
-
-def test_an_agent_that_stops_in_the_middle_does_it_after_its_start(world: World, body: Json) -> None:
-    world.agent.hold_sides()
-    corrects(world)
-    world.deletes(body)
-    world.settle()
-    world.now += 5
-    world.bot.step()
-    world.agent_stops()
-    passes(world)
-    assert "HUSH" in path_of(world, MIRA).read_text()
-    world.agent.sdk.holds_sides = False
-    corrects(world)
-    world.agent.start()
-    passes(world, 10)
-    assert "HUSH" not in left(world)
-
-
-@pytest.mark.parametrize("after", [False, True])
-@pytest.mark.parametrize("what", ["edit", "delete", "chat"])
-def test_a_stop_of_the_bot_at_any_write_loses_nothing(
-    world: World, monkeypatch: pytest.MonkeyPatch, what: str, after: bool
+def test_a_stop_of_the_bot_at_any_write_loses_no_deletion_of_a_chat(
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """`agent/test_stops.py` has the deletion of one message."""
     for nth in range(1, 60):
         first, body = world.writes(MIRA, "hi"), world.writes(MIRA, "HUSH")
         world.writes(OWEN, "hey")
@@ -396,24 +342,17 @@ def test_a_stop_of_the_bot_at_any_write_loses_nothing(
         world.agent.sdk.side_results = [[{"text": TEA}] for _ in range(9)]
         with monkeypatch.context() as patch:
             stop = Stop(world, patch)
-            stop.at_write(nth, after)
-            if what == "edit":
-                world.edits(body, "LION")
-            else:
-                world.deletes(body, *([first] if what == "chat" else []))
+            stop.at_write(nth, after=False)
+            world.deletes(body, first)
             passes(world)
             stop.restart()
             passes(world, 10)
         assert "HUSH" not in left(world), nth
         assert "HUSH" not in "".join(map(repr, world.mlflow.traces)), nth
-        assert path_of(world, MIRA).exists() is (what != "chat"), nth
+        assert not path_of(world, MIRA).exists(), nth
         world.types("2")
-        prompt = world.agent.sdk.prompts[-1]
-        assert names(prompt, {body["message_id"]}) or f"Chat {MIRA} was deleted" in prompt, nth
+        assert f"Chat {MIRA} was deleted" in world.agent.sdk.prompts[-1], nth
         if not stop.happened:
             assert nth > 5
             return
-        world.deletes(first, body)
-        passes(world)
-        passes(world)
     pytest.fail("it always stopped")

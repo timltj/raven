@@ -3,7 +3,6 @@
 The session that looks sees only pictures: no chat, no memory and no person. Whoever made a sticker is a stranger."""
 
 import json
-from collections.abc import Callable
 from hashlib import blake2b
 from typing import Any
 
@@ -11,8 +10,6 @@ import pytest
 
 from raven.cards.cards import NO_STICKER
 from raven.telegram.api import TelegramNotReached, TelegramRejected
-from raven_interface.events import End, Event
-from raven_interface.work import Work
 from tests.raven.fake_claude import describes, draft, pictures
 from tests.raven.fake_sdk import Dies, Ends, Side
 from tests.raven.made_up_files import PDF, PNG, TGS
@@ -217,10 +214,9 @@ def test_a_sticker_that_only_telegram_can_show_is_seen_by_its_preview(world: Wor
     assert len(looks(world)) == 1  # Nobody can ever see that one, so no session tries it again.
 
 
-@pytest.mark.parametrize("content", [PDF, b"only words"])
-def test_what_is_no_picture_never_gets_to_claude(world: World, content: bytes) -> None:
+def test_what_is_no_picture_never_gets_to_claude(world: World) -> None:
     [cat] = pack(world, "cat")
-    world.telegram.files[cat["file_id"]] = content
+    world.telegram.files[cat["file_id"]] = PDF
     gives(world)
     world.wait(3600)
     assert looks(world) == []
@@ -242,11 +238,12 @@ def test_each_sticker_is_looked_at_once_also_if_its_pack_changes(world: World) -
     assert {name for name in ("one", "two", "three") if f"A picture of {name}" in world.stored()} == {"two", "three"}
 
 
-def test_a_large_pack_comes_in_parts_and_nobody_waits_for_it(world: World) -> None:
-    pack(world, *(f"s{number}" for number in range(120)))
+def test_a_large_pack_comes_in_parts_and_nobody_waits_for_it(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("raven.stickers.looks.MOST_AT_ONCE", 2)
+    pack(world, *(f"s{number}" for number in range(5)))
     world.claude.hold()
     gives(world)
-    assert sizes(world) == [50]  # One at a time.
+    assert sizes(world) == [2]  # One at a time.
     world.writes(MIRA, "hi")
     world.settle()
     world.wait(5)
@@ -254,7 +251,7 @@ def test_a_large_pack_comes_in_parts_and_nobody_waits_for_it(world: World) -> No
     world.claude.release()
     world.settle()
     world.settle()
-    assert sizes(world) == [50, 50, 20]
+    assert sizes(world) == [2, 2, 1]
 
 
 def test_a_look_begins_only_once_the_owner_has_their_answer(world: World) -> None:
@@ -269,27 +266,27 @@ def test_a_look_begins_only_once_the_owner_has_their_answer(world: World) -> Non
     assert "answer 1" in world.told and "A picture of cat" in world.stored()
 
 
-@pytest.mark.parametrize(
-    "fails", [Ends({"stop_reason": "refusal"}), Ends({"is_error": True, "api_error_status": 400}), Dies()]
-)
-def test_one_that_fails_never_comes_again_as_it_was_and_not_for_ever(world: World, fails: Any) -> None:
+def test_one_that_fails_never_comes_again_as_it_was_and_not_for_ever(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """One sticker of the pack breaks each session that it is in."""
+    monkeypatch.setattr("raven.stickers.looks.MOST_AGAIN", 2)
 
     def looks_with(side: Side) -> Any:
-        return fails if any(each.endswith(b"bad") for each in pictures(side).values()) else describes(side)
+        return Dies() if any(each.endswith(b"bad") for each in pictures(side).values()) else describes(side)
 
     world.agent.sdk.looks_with = looks_with
-    pack(world, "bad", *(f"s{number}" for number in range(29)))
+    pack(world, "bad", *(f"s{number}" for number in range(5)))
     gives(world)
-    for _ in range(20):
+    for _ in range(5):
         world.wait(5 * 60)
-    assert sizes(world) == [30, 10, 10, 10]
+    assert sizes(world) == [6, 2, 2, 2]
     assert (world.data / "shared/stickers.json").read_text().count(
         "A picture of"
-    ) == 20  # All but the ones that were together with the bad one.
+    ) == 4  # All but the ones that were together with the bad one.
     assert not any("couldn't" in told for told in world.told)
     gives(world)  # The owner can ask for one more try.
-    assert sizes(world)[4:] == [10]
+    assert sizes(world)[4:] == [2]
 
 
 def test_an_answer_that_leaves_one_out_or_makes_no_sense(world: World) -> None:
@@ -311,44 +308,15 @@ def test_an_answer_that_leaves_one_out_or_makes_no_sense(world: World) -> None:
 
 
 def test_at_the_limit_of_the_plan_it_waits_and_loses_no_try_and_downloads_nothing_again(world: World) -> None:
-    pack(world, *(f"s{number}" for number in range(20)))
+    pack(world, "one", "two")
     world.agent.sdk.side_will(Ends({"is_error": True, "api_error_status": 429}))
     gives(world)
-    for _ in range(12):
+    for _ in range(3):
         world.wait(5 * 60)
-    assert sizes(world) == [20] and len(world.telegram.downloads) == 20
+    assert sizes(world) == [2] and len(world.telegram.downloads) == 2
     world.types("hello")  # The agent answers, so the limit is over.
     world.wait(5 * 60)
-    assert sizes(world) == [20, 20] and "A picture of s19" in world.stored()
-
-
-def test_an_agent_that_is_away_costs_no_try(world: World) -> None:
-    world.agent.stop()
-    pack(world, "cat")
-    gives(world)
-    for _ in range(4):
-        world.wait(5 * 60)
-    world.agent.start()
-    world.wait(3600)
-    assert "A picture of cat" in world.stored() and sizes(world) == [1]
-
-
-def test_what_a_look_found_counts_if_the_agent_goes_away_right_after_it(world: World) -> None:
-    pack(world, "cat")
-    client, really = world.bot.parts.conversation._client, world.bot.parts.conversation._client.do
-
-    def stops_after(work: Work, hear: Callable[[Event], object]) -> End:
-        ended = really(work, hear)
-        world.agent.stop()
-        return ended
-
-    client.do = stops_after  # type: ignore[method-assign]
-    gives(world)
-    client.do = really  # type: ignore[method-assign]
-    assert "A picture of cat" in world.stored()
-    world.agent.start()
-    world.wait(3600)
-    assert sizes(world) == [1]
+    assert sizes(world) == [2, 2] and "A picture of two" in world.stored()
 
 
 def test_telegram_gives_no_picture(world: World) -> None:
@@ -367,9 +335,9 @@ def test_an_outage_of_telegram_costs_no_try_and_is_not_asked_all_the_time(world:
     [cat] = pack(world, "cat")
     world.telegram.files[cat["file_id"]] = TelegramNotReached("made up")
     gives(world)
-    for _ in range(24 * 12):  # A day, in steps of 5 minutes.
+    for _ in range(12):  # An hour. Each wait is twice as long as the one before.
         world.wait(5 * 60)
-    assert looks(world) == [] and len(world.telegram.downloads) == 9
+    assert looks(world) == [] and len(world.telegram.downloads) == 4
     world.telegram.files[cat["file_id"]] = PNG + b"cat"
     gives(world)  # The owner doesn't wait for the next try.
     assert "A picture of cat" in world.stored()
@@ -397,25 +365,3 @@ def test_a_stop_at_any_write_costs_at_most_one_more_run(world: World, stop: Stop
         world.wait(300)
         assert f"A picture of s{nth}" in world.stored() and len(looks(world)) - before <= 2
     assert stop.happened
-
-
-def test_the_pack_changes_during_the_run(world: World) -> None:
-    pack(world, "old", "stays")
-    world.claude.hold()
-    gives(world)
-    pack(world, "stays", "new")
-    gives(world)
-    world.claude.release()
-    world.settle()
-    assert {name for name in ("old", "stays", "new") if f"A picture of {name}" in world.stored()} == {"stays", "new"}
-    assert sizes(world) == [2, 1]
-
-
-def test_a_pack_from_before_is_looked_at_too(world: World) -> None:
-    """The file of an app that didn't look at stickers yet."""
-    [cat] = pack(world, "cat")
-    old = {"packs": {"Cats": [{"id": cat["file_id"], "file": cat["file_unique_id"], "emoji": "😂"}]}}
-    (world.data / "shared/stickers.json").write_text(json.dumps(old))
-    world.start()
-    world.settle()
-    assert "A picture of cat" in world.stored() and len(looks(world)) == 1

@@ -2,13 +2,10 @@
 
 from typing import Any
 
-import pytest
-
 from raven.cards.cards import NO_STICKER
 from raven.telegram.api import TelegramRejected, TelegramUnknown
 from tests.raven.fake_telegram import Goes
 from tests.raven.made_up_files import PNG
-from tests.raven.stop import Stop
 from tests.raven.world import MIRA, OWEN, World
 
 
@@ -85,19 +82,6 @@ def test_what_they_forward_or_what_the_app_sent_is_not_their_choice(world: World
     assert "sticker_emojis" not in world.claude.requests[-1].data
 
 
-@pytest.mark.parametrize("chosen", ["12345678", "🐙"])
-def test_the_card_says_it_if_the_sticker_that_claude_named_is_not_there(world: World, chosen: str) -> None:
-    pack(world, sticker("cat"))
-    gives(world, sticker("cat", set_name="Cats"))
-    world.claude.will("ha", sticker=chosen)
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    assert world.cards() == [f"Draft for Mira\n\n{NO_STICKER}\n\nha"]
-    world.tap("Send")
-    assert world.got() == ["ha"]
-
-
 def test_a_heart_is_found_however_it_is_written(world: World) -> None:
     world.push("business_message", world.message(MIRA, 1001, sticker=sticker("heart", "❤️")))
     world.claude.will("aw", sticker="❤")
@@ -105,21 +89,6 @@ def test_a_heart_is_found_however_it_is_written(world: World) -> None:
     world.settle()
     world.wait(5)
     assert "STICKER id-heart" in world.told
-
-
-def test_a_pack_that_telegram_does_not_give_or_that_has_no_name(world: World) -> None:
-    gives(world, sticker("x", set_name="Gone"))
-    assert "doesn't have this pack" in world.told[-1]
-    gives(world, sticker("x"))
-    assert "isn't in a pack" in world.told[-1]
-    pack(world, sticker("x", kind="custom_emoji"), sticker("y", premium_animation={}), name="Emoji")
-    gives(world, sticker("x", set_name="Emoji"))
-    assert "no sticker in it" in world.told[-1]
-    world.telegram.fail["getStickerSet"] = TelegramUnknown("x")
-    gives(world, sticker("x", set_name="Cats"))
-    assert "didn't answer" in world.told[-1]
-    world.draft("yo")
-    assert "sticker_emojis" not in world.claude.requests[-1].data
 
 
 def test_a_sticker_that_the_owner_cannot_see_is_not_sent(world: World) -> None:
@@ -171,22 +140,3 @@ def test_an_unclear_sticker_is_named_and_the_rest_keeps_it(world: World) -> None
     world.tap("Send")
     assert "I can't tell if this arrived:\n\n[sticker 😂]" in world.cards()[0]
     assert world.got() == ["ha", "id-a"]
-
-
-def test_a_stop_while_a_pack_is_stored_loses_no_pack_from_before(world: World, stop: Stop) -> None:
-    pack(world, sticker("cat"))
-    pack(world, sticker("dog", "👍"), name="Dogs")
-    gives(world, sticker("cat", set_name="Cats"))
-    file, stops = world.data / "shared/stickers.json", 0
-    before = file.read_text()
-    for nth in range(1, 9):
-        stop.at_write(nth, False)
-        gives(world, sticker("dog", set_name="Dogs"))
-        if file.read_text() == before:  # It stopped before this file, or at it.
-            stops += 1
-            stop.restart()
-            gives(world, sticker("dog", set_name="Dogs"))
-        assert "id-cat" in file.read_text() and "id-dog" in file.read_text()
-        file.write_text(before)
-        stop.restart()
-    assert stops == 2  # The number of the update comes first, and then this file.

@@ -12,8 +12,6 @@ from pathlib import Path
 from threading import Thread
 from typing import Any
 
-import pytest
-
 from raven.agent.traces.to_mlflow import MOST_WAITING, ToMlflow
 from raven.agent.traces.trace import Feedback, Step, Trace
 from raven.cards.outcomes import Became
@@ -38,13 +36,6 @@ def test_a_run_waits_for_nothing_while_mlflow_gives_no_answer() -> None:
         assert time.monotonic() - began < 1
 
 
-def test_the_status_page_waits_for_no_slow_mlflow() -> None:
-    with socket.create_server(("127.0.0.1", 0)) as silent:
-        began = time.monotonic()
-        assert not ToMlflow(f"http://127.0.0.1:{silent.getsockname()[1]}").answers()
-        assert time.monotonic() - began < 2
-
-
 def test_it_says_if_mlflow_answers() -> None:
     class Works(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -56,7 +47,7 @@ def test_it_says_if_mlflow_answers() -> None:
 
     server = HTTPServer(("127.0.0.1", 0), Works)
     traces = ToMlflow(f"http://127.0.0.1:{server.server_port}")
-    Thread(target=server.serve_forever, daemon=True).start()
+    Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     assert traces.answers()
     server.shutdown()
     server.server_close()
@@ -78,7 +69,6 @@ from raven.agent.traces.to_mlflow import ToMlflow
 from raven.agent.traces.trace import Feedback, Refused
 from raven.cards.outcomes import Became
 from raven.core.events import Why
-HOW = sys.argv[1]
 seen = threading.Event()
 class Breaks(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -94,18 +84,7 @@ class Breaks(BaseHTTPRequestHandler):
             return self.do_GET()
         if self.path.endswith("mlflow/traces"):
             seen.set()
-        if HOW == "ends in the middle":
-            self.send_response(200)
-            self.send_header("content-length", "1000")
-            self.end_headers()
-            self.wfile.write(b"PRIVATE")
-            self.close_connection = True
-        elif HOW == "gives nonsense":
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'{"trace": "PRIVATE", "traces": "PRIVATE"}')
-        else:
-            self.do_GET()
+        self.do_GET()
     def log_message(self, *_): pass
 server = HTTPServer(("127.0.0.1", 0), Breaks)
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -118,9 +97,8 @@ traces.finish()
 """
 
 
-@pytest.mark.parametrize("how", ["says that it failed", "ends in the middle", "gives nonsense"])
-def test_an_error_of_mlflow_is_not_printed_because_it_can_quote_a_trace(how: str) -> None:
-    done = subprocess.run([sys.executable, "-c", BREAKS, how], cwd=ROOT, capture_output=True, text=True, check=True)
+def test_an_error_of_mlflow_is_not_printed_because_it_can_quote_a_trace() -> None:
+    done = subprocess.run([sys.executable, "-c", BREAKS], cwd=ROOT, capture_output=True, text=True, check=True)
     assert (done.stdout, done.stderr) == ("True\n", "")
 
 

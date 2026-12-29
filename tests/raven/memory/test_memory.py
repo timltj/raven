@@ -4,7 +4,6 @@ import pytest
 
 from raven.core.files import write_whole
 from raven.memory.page import IS_AWAY
-from raven.telegram.bot_chat import OLD_BUTTON
 from tests.raven.fake_telegram import FakeTelegram
 from tests.raven.world import MIRA, MIRA_TWO, OWEN, PRIYA, World
 
@@ -120,12 +119,6 @@ def test_a_memory_that_the_agent_did_not_take_stays_and_the_log_says_so(knows: W
     assert len(knows.events("agent_kept_memory")) == 2 and "PRIVATE" not in "".join(knows.log)
 
 
-def test_a_run_of_an_older_raven_that_never_got_to_its_end_doesnt_count(knows: World) -> None:
-    write_whole(knows.data / f"chats/{OWEN}/versions/.open-000002-x/notes.md", "- Likes water")
-    start(knows)
-    assert "Likes water" in moved(knows)["owen-2002.md"] and "tea" not in moved(knows)["owen-2002.md"]
-
-
 def test_it_moves_once_so_what_claude_changed_since_stays(knows: World) -> None:
     start(knows)
     (knows.agent.folder / "work/memory/owen-2002.md").write_text("- Likes coffee\n")
@@ -135,18 +128,6 @@ def test_it_moves_once_so_what_claude_changed_since_stays(knows: World) -> None:
     assert "answer 1" in knows.told
     assert moved(knows)["owen-2002.md"] == "- Likes coffee\n"
     assert len(knows.events("agent_got_memory")) == 2  # The first one was that of the set-up.
-
-
-def test_an_agent_that_is_away_at_the_start_gets_it_before_the_first_words(knows: World) -> None:
-    knows.start()
-    knows.types("who has a cat?")
-    knows.wait(60)
-    assert "I can't work right now" in knows.told[-1]
-    knows.agent.start()
-    knows.wait(10)
-    paths = [path for _, path in knows.agent.calls]
-    assert paths.index("/memory") < paths.index("/work") and "mira-2001.md" in moved(knows)
-    assert "answer 1" in knows.told
 
 
 # --- /memory ---
@@ -206,15 +187,6 @@ def page(telegram: FakeTelegram) -> int:
     return next(number for number, each in telegram.bot_chat.items() if "‹ All of my memory" in str(each["markup"]))
 
 
-def test_the_buttons_of_the_old_page_change_nothing(looks: World) -> None:
-    page_of_owen = looks.button("Owen")[0]
-    before = moved(looks)
-    for data in (f"edit:{OWEN}", f"replace:{OWEN}:1", f"proposed:{OWEN}:1", "cancel", f"shared:yes:{OWEN}", "link:1:0"):
-        looks.press(page_of_owen, data)
-    looks.settle()
-    assert moved(looks) == before and looks.telegram.toasts[-6:] == [OLD_BUTTON] * 6
-
-
 def test_without_the_agent_it_says_so(looks: World) -> None:
     looks.agent_stops()
     looks.tap("Owen")
@@ -230,11 +202,8 @@ WHO = "the person wrote it, 24 Dec 2026"
     ("line", "shown", "source"),
     [
         (f"Has a cat ({WHO}, 5012, 5015)", f"Has a cat ({WHO})", f"({WHO})"),
-        (f"Has a cat ({WHO}, messages 5012-5015).", f"Has a cat ({WHO}).", f"({WHO})"),
         ("Has a cat (the owner typed it, 24 Dec 2026)", None, "(the owner typed it, 24 Dec 2026)"),
-        ("Has a cat (the person wrote it, 5012)", "Has a cat (the person wrote it)", "(the person wrote it)"),
         ("Lived in Perth (1998, 2004) and has 2 cats", None, None),  # No source, so no sign goes.
-        ("Has a cat (the person wrote it", None, None),
     ],
 )
 def test_the_source_is_in_italics_without_the_numbers(

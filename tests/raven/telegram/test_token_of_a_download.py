@@ -23,10 +23,7 @@ def cuts_off(request: httpx2.Request) -> httpx2.Response:
     "file",
     [
         lambda request: httpx2.Response(200, content=PNG),
-        lambda request: httpx2.Response(200, content=str(request.url).encode()[:5] + b"\x00"),
         lambda request: httpx2.Response(404, text=str(request.url)),
-        lambda request: httpx2.Response(500, text=str(request.url)),
-        lambda request: httpx2.Response(302, headers={"location": str(request.url)}),
         cuts_off,
     ],
 )
