@@ -4,18 +4,18 @@ A card is first in the state of its chat, and `show_waiting` then brings it to t
 one comes first, and then the one before goes, with all that belongs to it.
 """
 
-from raven.cards.can_send import CanSend
 from raven.cards.card_text import LOOK_FIRST, Look, all_text, dismiss, draft_card, reaction_line
 from raven.cards.new_messages import with_new
 from raven.cards.outcomes import Became, Outcomes
-from raven.chats.chats import Chats
+from raven.cards.send_permission import SendPermission
 from raven.chats.state import Card
+from raven.chats.store import ChatStore
 from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.events import Shows
 from raven.core.log import Log
 from raven.telegram.bot_chat import REFUSED, BotChat
-from raven.telegram.styled import block, lines, paragraphs, title
+from raven.telegram.rich_text import block, lines, paragraphs, title
 
 NO_STICKER = "Claude chose a sticker that I can't show, so it isn't in this draft."
 OLD_CARD = "This card is old."
@@ -33,7 +33,7 @@ HOW_TO_ANSWER = {
 
 class Cards:
     def __init__(
-        self, app: AppState, chats: Chats, can_send: CanSend, bot_chat: BotChat, outcomes: Outcomes, log: Log
+        self, app: AppState, chats: ChatStore, can_send: SendPermission, bot_chat: BotChat, outcomes: Outcomes, log: Log
     ) -> None:
         self._app = app
         self._outcomes = outcomes

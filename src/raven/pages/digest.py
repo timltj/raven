@@ -3,13 +3,13 @@ for a quiet moment in the bot chat, and needs no Claude."""
 
 from collections.abc import Callable
 
-from raven.chats.chats import Chats
+from raven.chats.store import ChatStore
 from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.clock import MINUTE, is_night, local
 from raven.core.log import Log
 from raven.telegram.bot_chat import DIGEST, BotChat
-from raven.telegram.styled import Styled, bold, lines, paragraphs, title, units
+from raven.telegram.rich_text import RichText, bold, lines, paragraphs, title, units
 
 QUIET = 10 * MINUTE  # Since the owner last sent or tapped something. Else the digest would cut in.
 ROOM = 900  # For the names of the chats with new memories.
@@ -19,9 +19,9 @@ class Digest:
     def __init__(
         self,
         app: AppState,
-        chats: Chats,
+        chats: ChatStore,
         changed_since: Callable[[float], list[int]],
-        waiting: Callable[[], Styled],
+        waiting: Callable[[], RichText],
         bot_chat: BotChat,
         clock: Callable[[], float],
         log: Log,
@@ -58,9 +58,9 @@ class Digest:
         self._app.change(digest_at=now)
         self._log.event(E.DIGEST_TOLD, new_memories=len(new), empty=not text)
 
-    def _remembered(self, chats: list[int]) -> Styled:
+    def _remembered(self, chats: list[int]) -> RichText:
         if not chats:
-            return Styled()
+            return RichText()
         names, text = self._chats.names(), ""
         for number, chat in enumerate(chats):
             if units(text + names[chat]) > ROOM:

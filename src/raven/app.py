@@ -9,48 +9,49 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from raven.agent.asking import AgentLink, Over
+from raven.agent.attachments import AT_ONCE as FILES_AT_ONCE
+from raven.agent.attachments import AgentFiles
 from raven.agent.client import AgentClient
-from raven.agent.files import AT_ONCE as FILES_AT_ONCE
-from raven.agent.files import AgentFiles
 from raven.agent.health import Health
 from raven.agent.history import History
 from raven.agent.scheduler import RunBeside, Scheduler, run_in_thread
-from raven.agent.traces.forgotten import Forgotten
+from raven.agent.traces.deletion import Deletion
 from raven.agent.traces.trace_log import Mlflow, TraceLog
 from raven.agent.traces.traces import Traces
-from raven.cards.at_agent import AT_ONCE as SIDE_SESSIONS
-from raven.cards.at_agent import AtAgent
-from raven.cards.can_send import CanSend
+from raven.agent.work_requests import AgentLink, Over
+from raven.cards.agent_cards import AgentCards, what_became
 from raven.cards.cards import Cards
-from raven.cards.from_agent import FromAgent, what_became
+from raven.cards.draft_requests import AT_ONCE as SIDE_SESSIONS
+from raven.cards.draft_requests import DraftRequests
 from raven.cards.inbox import Inbox
 from raven.cards.outcomes import Became, Outcomes
 from raven.cards.replies import Replies
 from raven.cards.send import Send
-from raven.chats.chats import Chats
-from raven.chats.imported import WithImported
-from raven.chats.shared import Shared
+from raven.cards.send_permission import SendPermission
+from raven.chats.imported_attachments import WithImported
+from raven.chats.owner_profile import OwnerProfile
+from raven.chats.store import ChatStore
 from raven.conversation.conversation import AT_ONCE, Conversation, ConversationState
 from raven.core import events as E
 from raven.core.app_state import AppState, LastError
 from raven.core.clock import is_night, set_clock
 from raven.core.events import Button, Event
-from raven.core.files import StateFile
 from raven.core.log import Log
-from raven.incoming import Incoming
+from raven.core.storage import StateFile
 from raven.memory.corrections import Corrections
-from raven.memory.handover import delete_old, known
 from raven.memory.learning import AgentLearning
+from raven.memory.migration import delete_old, known
 from raven.memory.page import MemoryPage
+from raven.message_handler import MessageHandler
 from raven.pages.digest import Digest
+from raven.pages.health_alert import HealthAlert
 from raven.pages.help import Chosen, Help
 from raven.pages.settings_page import SettingsPage
 from raven.pages.status import Status
-from raven.pages.trouble import Trouble
 from raven.pages.welcome import Welcome
+from raven.polling import Polling
 from raven.settings import Settings
-from raven.stickers.looks import StickerLooks
+from raven.stickers.descriptions import StickerDescriptions
 from raven.stickers.news import StickerNews
 from raven.stickers.page import StickerPage
 from raven.stickers.stickers import Stickers
@@ -59,7 +60,6 @@ from raven.telegram.api import Gateway, Telegram
 from raven.telegram.bot_chat import MENU, BotChat
 from raven.telegram.description import Description
 from raven.telegram.menu import Menu
-from raven.updates import Updates
 
 CORRECTIONS = 10  # At once. The agent does only a few side by side, and the others wait there.
 POLL_SECONDS = 25
@@ -138,7 +138,7 @@ class Parts:
     log: Log
     bot_chat: BotChat
     access: Access
-    updates: Updates
+    updates: Polling
     history: History
     conversation: Conversation
     cards: Cards
@@ -148,7 +148,7 @@ class Parts:
     send: Send
     scheduler: Scheduler
     trace_log: TraceLog
-    trouble: Trouble
+    trouble: HealthAlert
     stickers: Stickers
     sticker_news: StickerNews
     digest: Digest
@@ -178,7 +178,7 @@ def connect(
             pass  # A full disk can be the error itself. Its line is in the log.
 
     log = Log(write, clock, app.now.secret, settings.lowest, keep_error)
-    forgotten = Forgotten(data / "traces.json", log.code_of, is_on=mlflow is not None)
+    forgotten = Deletion(data / "traces.json", log.code_of, is_on=mlflow is not None)
     if forgotten.was_damaged:  # Then all traces go.
         log.event(E.FILE_DAMAGED)
     if app.was_damaged:
@@ -191,14 +191,14 @@ def connect(
     bot_chat = BotChat(gateway, app, log)
     access = Access(gateway, app, bot_chat, clock, log, say)
 
-    chats = Chats(data, app, settings.messages_kept, log)
+    chats = ChatStore(data, app, settings.messages_kept, log)
     stickers = Stickers(data, chats, gateway, forgotten, clock, log)
     history = History(data, chats, lambda: stickers.all().listed)
-    shared = Shared(data, me, log)
+    shared = OwnerProfile(data, me, log)
 
     health = Health(clock, mlflow) if mlflow else Health(clock)
     traces = Traces(mlflow, forgotten, log.code_of)
-    can_send = CanSend(app, chats, clock)
+    can_send = SendPermission(app, chats, clock)
 
     def card_is_gone(chat: int, became: Became) -> None:
         conversation.hear(what_became(chat, became))
@@ -222,16 +222,16 @@ def connect(
         clock,
         log,
     )
-    at_agent = AtAgent(folder, agent, files, chats, stickers, shared)
+    at_agent = DraftRequests(folder, agent, files, chats, stickers, shared)
     replies = Replies(app, chats, stickers, cards, outcomes, clock, log, settings.wait, at_agent)
     send = Send(gateway, app, chats, cards, replies, can_send, outcomes, log)
-    of_chats = FromAgent(chats, cards, replies, can_send, shared, log)
+    of_chats = AgentCards(chats, cards, replies, can_send, shared, log)
     conversation = Conversation(
         folder, talk, agent, chats, shared, bot_chat, of_chats, files, stickers, lambda: inbox.count()
     )
     corrections = Corrections(folder, agent, conversation, chats, bot_chat, forgotten, settings.wait)
     learning = AgentLearning(folder, agent, chats, settings.digest_at)
-    sticker_looks = StickerLooks(agent, stickers, files, chats.scrub_for_all)
+    sticker_looks = StickerDescriptions(agent, stickers, files, chats.scrub_for_all)
     memory = MemoryPage(client, chats, bot_chat, clock)
 
     scheduler = Scheduler(
@@ -253,7 +253,7 @@ def connect(
     status = Status(app, client, chats, inbox.count, bot_chat, access, health, mlflow, clock, log)
     chosen = Chosen(settings.digest_at, settings.night, settings.messages_kept)
     help_page = Help(chosen, bot_chat)
-    incoming = Incoming(chats, stickers, corrections, replies, forgotten, app, log)
+    incoming = MessageHandler(chats, stickers, corrections, replies, forgotten, app, log)
 
     welcome = Welcome(settings.name, app, cards.is_explained, bot_chat, clock)
     sticker_news = StickerNews(stickers, bot_chat, clock)
@@ -314,7 +314,7 @@ def connect(
         log=log,
         bot_chat=bot_chat,
         access=access,
-        updates=Updates(gateway, app, access, incoming, bot_chat, clock, log),
+        updates=Polling(gateway, app, access, incoming, bot_chat, clock, log),
         history=history,
         conversation=conversation,
         cards=cards,
@@ -324,7 +324,7 @@ def connect(
         send=send,
         scheduler=scheduler,
         trace_log=TraceLog(forgotten, mlflow, log),
-        trouble=Trouble(app, health, bot_chat, clock, log),
+        trouble=HealthAlert(app, health, bot_chat, clock, log),
         stickers=stickers,
         sticker_news=sticker_news,
         digest=Digest(app, chats, learning.changed_since, inbox.text, bot_chat, clock, log, settings.digest_at),

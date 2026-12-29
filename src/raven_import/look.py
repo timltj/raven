@@ -7,11 +7,11 @@ another program reads along. It writes nothing.
 import sys
 from pathlib import Path
 
-from raven.chats.chats import names_of
 from raven.chats.state import ChatState, Message
-from raven.core.files import Damaged, read_lines, read_whole
+from raven.chats.store import names_of
+from raven.core.storage import DamagedError, read_lines, read_whole
+from raven_import.errors import RefusedError
 from raven_import.notes import NOT_FILLED, NotesFile
-from raven_import.refused import Refused
 from raven_import.volume import BROKEN
 
 NO_TERMINAL = "This step shows names and words, so it works only in a Terminal."
@@ -26,7 +26,7 @@ class Screen:
 
     def __init__(self) -> None:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            raise Refused(NO_TERMINAL)
+            raise RefusedError(NO_TERMINAL)
 
     def ask(self, question: str) -> str:
         print(question, end="", flush=True)
@@ -49,8 +49,8 @@ def look(data: Path, screen: Screen) -> str:
             files = sorted(path for path in folder.rglob("*") if path.is_file() and not path.is_symlink())
             texts = [path.read_text(encoding="utf-8", errors="replace").strip() for path in files]
             screen.show("\n".join([f"\n--- {name} ---", *(texts or [NOTHING])]))
-    except Damaged:
-        raise Refused(BROKEN) from None
+    except DamagedError:
+        raise RefusedError(BROKEN) from None
     return END
 
 
@@ -59,7 +59,7 @@ def _people(data: Path) -> list[tuple[str, Path]]:
     folders = {int(path.parent.name): path.parent for path in (data / "chats").glob("[0-9]*/state.json")}
     states = {chat: state for chat, path in folders.items() if (state := read_whole(path / "state.json", ChatState))}
     if not states:
-        raise Refused(NOT_FILLED)
+        raise RefusedError(NOT_FILLED)
     notes = NotesFile(data)
     read = (
         {chat: each.reading.messages for chat, each in notes.now.chats.items() if each.reading} if notes.exists else {}

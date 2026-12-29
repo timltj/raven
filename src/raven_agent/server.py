@@ -10,13 +10,13 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
-from raven_agent.choices import Chosen, WrongChoice
 from raven_agent.conversation import Conversation
-from raven_agent.files.attachments import Attachments
-from raven_agent.files.memory import MemoryFolder
 from raven_agent.jobs import Job, Jobs
-from raven_agent.side.work import SideWork
-from raven_interface.files import FileGiven
+from raven_agent.preferences import Preferences, WrongChoiceError
+from raven_agent.side_sessions.work import SideWork
+from raven_agent.storage.attachments import Attachments
+from raven_agent.storage.memory import MemoryFolder
+from raven_interface.attachments import FileGiven
 from raven_interface.work import HOST, WORK, Answer, Known, Settings, WorkId
 
 ID: TypeAdapter[str] = TypeAdapter(WorkId)
@@ -27,7 +27,7 @@ def make_app(
     jobs: Jobs,
     conversation: Conversation,
     side_work: SideWork,
-    chosen: Chosen,
+    chosen: Preferences,
     memory: MemoryFolder,
     attachments: Attachments,
 ) -> Starlette:
@@ -92,7 +92,7 @@ def make_app(
         ],
         # Any other name is refused. Else a web site could let its own name lead to this container, and write as the owner.
         middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=[HOST])],
-        exception_handlers={ValidationError: _refuse, WrongChoice: _refuse},
+        exception_handlers={ValidationError: _refuse, WrongChoiceError: _refuse},
     )
 
 

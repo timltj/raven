@@ -25,14 +25,15 @@ def test_the_pictures_match_their_code(tmp_path: Path) -> None:
     assert drawn == {each.name: each.read_text(encoding="utf-8") for each in ART.glob("*.svg")}
 
 
-@pytest.mark.parametrize("page", PAGES, ids=lambda page: str(page.relative_to(ROOT)))
-def test_each_link_leads_somewhere(page: Path) -> None:
-    for found in LINK.finditer(page.read_text(encoding="utf-8")):
-        path, _, heading = (found[1] or found[2]).partition("#")
-        target = page.parent / path if path else page
-        assert target.exists(), found[0]
-        if heading:
-            assert heading in _headings(target), found[0]
+def test_each_link_leads_somewhere() -> None:
+    wrong = []
+    for page in PAGES:
+        for found in LINK.finditer(page.read_text(encoding="utf-8")):
+            path, _, heading = (found[1] or found[2]).partition("#")
+            target = page.parent / path if path else page
+            if not target.exists() or (heading and heading not in _headings(target)):
+                wrong.append(f"{page.relative_to(ROOT)}: {found[0]}")
+    assert PAGES and wrong == []
 
 
 def _headings(page: Path) -> set[str]:
@@ -42,7 +43,7 @@ def _headings(page: Path) -> set[str]:
 
 
 def test_a_backup_opens_with_the_lines_of_the_setup_guide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    guide = (ROOT / "docs/setup.md").read_text(encoding="utf-8")
+    guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
     lines = re.findall(r"<!-- a test runs exactly these lines -->\n```python\n(.*?)```", guide, flags=re.DOTALL)
     assert len(lines) == 1
     assert "raven" not in lines[0]  # Nothing of Raven is needed for it.

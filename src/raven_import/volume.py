@@ -4,16 +4,16 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from raven.chats.chats import Chats
 from raven.chats.state import Message
+from raven.chats.store import ChatStore
 from raven.cli import only_one_run
 from raven.core.app_state import AppState
-from raven.core.files import Damaged, write_lines
 from raven.core.log import Log
-from raven.core.version import mark_data
+from raven.core.schema_version import mark_data
+from raven.core.storage import DamagedError, write_lines
 from raven.settings import Settings
+from raven_import.errors import RefusedError
 from raven_import.notes import NOT_FILLED, NotesFile
-from raven_import.refused import Refused
 
 HAS_RUN = "Raven has already started once, so nothing more can come in."
 NOT_WHOLE = "The step fill or again stopped before its end. Do it again first."
@@ -27,12 +27,12 @@ class Volume:
         self.app = AppState(data)
         # The log of the app would say more than counts. What goes wrong here comes as an error.
         self.log = Log(lambda line: None, lambda: 0, self.app.now.secret)
-        self.chats = Chats(data, self.app, settings.messages_kept, self.log)
+        self.chats = ChatStore(data, self.app, settings.messages_kept, self.log)
         self.notes = NotesFile(data)
         if self.app.was_damaged:  # Its secret is gone, and the marks of the surnames need it.
-            raise Refused(BROKEN)
+            raise RefusedError(BROKEN)
         if self.app.now.read_at:
-            raise Refused(HAS_RUN)
+            raise RefusedError(HAS_RUN)
 
     def write_history(self, chat: int, messages: Sequence[Message]) -> None:
         """All messages of a chat at once. They can be more than the app keeps: it cuts them at the next one."""
@@ -49,7 +49,7 @@ class Volume:
         """The chats that Claude has still to read, the longest one first, and last the ones that it couldn't read."""
         notes = self.notes.now.chats
         if not all(each.is_stored for each in notes.values()):
-            raise Refused(NOT_WHOLE)
+            raise RefusedError(NOT_WHOLE)
         chats = [chat for chat, each in notes.items() if not each.reading and self.chats.exists(chat)]
         return sorted(chats, key=lambda chat: (notes[chat].gave_up, -len(self.chats.messages(chat)), chat))
 
@@ -58,10 +58,10 @@ class Volume:
 def open_volume(data: Path, settings: Settings) -> Iterator[Volume]:
     """Neither the app nor another step may use it at the same time."""
     if not data.is_dir():
-        raise Refused(NOT_FILLED)
+        raise RefusedError(NOT_FILLED)
     with only_one_run(data):
         mark_data(data)
         try:
             yield Volume(data, settings)
-        except Damaged:
-            raise Refused(BROKEN) from None
+        except DamagedError:
+            raise RefusedError(BROKEN) from None

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from threading import Thread
 from typing import Any, Protocol
 
-from raven.agent.client import AgentAway
+from raven.agent.client import AgentAwayError
 from raven.core import events as E
 from raven.core.log import Log
 
@@ -73,7 +73,7 @@ class Scheduler:
                 except Exception as bug:
                     error = bug
             if error is not None:
-                if not isinstance(error, AgentAway):
+                if not isinstance(error, AgentAwayError):
                     (run.log or self._log).event(E.WORK_FAILED, error=error)
                 run.fail(error)
             self._running.remove(entry)

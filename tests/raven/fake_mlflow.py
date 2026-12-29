@@ -1,6 +1,6 @@
 """A made-up MLflow. It keeps what it gets, unless it is off."""
 
-from raven.agent.traces.forgotten import Forgotten, Which
+from raven.agent.traces.deletion import Deletion, Which
 from raven.agent.traces.trace import Feedback, Refused, Trace
 
 
@@ -17,9 +17,9 @@ class FakeMlflow:
         ] = {}  # By the run: what became of its draft, and how the app knows it.
         self.failed: dict[str, str] = {}  # By the run: why its answer was no good, or why there was none.
         self.is_away = False
-        self._forgotten: Forgotten | None = None
+        self._forgotten: Deletion | None = None
 
-    def obey(self, forgotten: Forgotten) -> None:
+    def obey(self, forgotten: Deletion) -> None:
         self._forgotten = forgotten
         forgotten.wake = self._delete
         self._delete()

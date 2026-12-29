@@ -9,20 +9,20 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from raven.chats.files import size_in_words
+from raven.chats.attachments import size_in_words
 from raven.chats.state import File
 from raven.core.app_state import State
-from raven.core.scrub import Surnames
+from raven.core.redaction import Surnames
 from raven.settings import Settings
 from raven_agent.sdk import Sdk
 from raven_import.attachments import Count, bring, size_of
+from raven_import.candidates import Candidates, Person, find_candidates, names
+from raven_import.decryption import delete_rest, empty_export, export_id
+from raven_import.errors import RefusedError
 from raven_import.export import Export, read_export
 from raven_import.notes import Chat, Notes, NotesFile, Reading
 from raven_import.people_list import delete_list, read_list, write_list
 from raven_import.reading import AT_ONCE, Say, read_chats
-from raven_import.refused import Refused
-from raven_import.sealed import delete_rest, empty_export, export_id
-from raven_import.survey import Person, Survey, names, survey
 from raven_import.times import check_times, is_it_right, zone_used
 from raven_import.volume import Volume, open_volume
 
@@ -64,10 +64,10 @@ def _space(size: int) -> str:
     return f"Their attachments take {size_in_words(size)}." if size else "They have no attachments."
 
 
-def _read(export: Path, password: str) -> tuple[Export, Survey]:
+def _read(export: Path, password: str) -> tuple[Export, Candidates]:
     whole = read_export(export, password)
     check_times(whole.end)
-    return whole, survey(whole)
+    return whole, find_candidates(whole)
 
 
 # --- into the volume ---
@@ -81,10 +81,10 @@ def fill(export: Path, password: str, host: Path, data: Path, settings: Settings
     with open_volume(data, settings) as volume:
         if not volume.notes.exists:
             if volume.chats.all():
-                raise Refused(IS_OVER)
+                raise RefusedError(IS_OVER)
             volume.notes.write(Notes(export=export_id(export)))
         if export_id(export) != volume.notes.now.export:
-            raise Refused(ANOTHER)
+            raise RefusedError(ANOTHER)
         first, surnames = names(whole.owner.name)
         # Not whose account it is: that shows only in the pairing, with the code.
         volume.app.change(owners_surnames=Surnames(volume.app.now.secret).marks(surnames, first))
@@ -103,7 +103,7 @@ def _leave_out(volume: Volume, out: Iterable[int]) -> None:
             volume.chats.delete(chat)
 
 
-def _store(volume: Volume, export: Export, found: Survey, wanted: list[int]) -> Count:
+def _store(volume: Volume, export: Export, found: Candidates, wanted: list[int]) -> Count:
     """Each chat that isn't there yet. Returns what came in of all of these chats, also at an earlier try."""
     # All at once first, so that no other step takes a half fill for a whole one.
     volume.notes.change(chats={**{chat: Chat(is_stored=False) for chat in wanted}, **volume.notes.now.chats})
@@ -123,7 +123,7 @@ def _store_chat(volume: Volume, export: Export, person: Person) -> Count:
         files[number], one = bring(export.sealed, chats, chat, number, person.attachments[number])
         count += one
     clean = [
-        each.model_copy(update={"text": chats.scrub(chat, each.text), "file": files.get(each.id)}) for each in latest
+        each.model_copy(update={"text": chats.redact(chat, each.text), "file": files.get(each.id)}) for each in latest
     ]
     volume.write_history(chat, clean)
     return count
@@ -136,7 +136,7 @@ def read_two(data: Path, me: Path, sdk: Sdk, say: Say, settings: Settings) -> st
     """Read the two longest chats, and say what the others will take."""
     with open_volume(data, settings) as volume:
         if volume.notes.now.is_told:
-            raise Refused(ASK_OWNER)
+            raise RefusedError(ASK_OWNER)
         read_chats(volume, me, sdk, volume.unread()[: FIRST - len(_readings(volume))], say)
         volume.notes.change(is_told=bool(_readings(volume)))
         return f"{_how_far(volume)} {_what_is_left(volume)}"
@@ -146,7 +146,7 @@ def read_rest(data: Path, me: Path, sdk: Sdk, say: Say, settings: Settings) -> s
     """Read all others, after the owner's word."""
     with open_volume(data, settings) as volume:
         if not volume.notes.now.is_told:
-            raise Refused(FIRST_TWO)
+            raise RefusedError(FIRST_TWO)
         read_chats(volume, me, sdk, volume.unread(), say)
         return f"{_how_far(volume)} Now the bot can start."
 
@@ -194,12 +194,12 @@ def read_again(export: Path, password: str, which: str, data: Path, settings: Se
     whole, found = _read(export, password)
     with open_volume(data, settings) as volume:
         if export_id(export) != volume.notes.now.export:
-            raise Refused(ANOTHER)
+            raise RefusedError(ANOTHER)
         there = {chat for chat in volume.notes.now.chats if volume.chats.exists(chat)}
         numbers = which.split()
         wanted = there if numbers == ["all"] else {int(each) for each in numbers if each.isdecimal()}
         if not wanted or not wanted <= there or (numbers != ["all"] and len(wanted) != len(set(numbers))):
-            raise Refused(NOT_THERE)
+            raise RefusedError(NOT_THERE)
         for chat in wanted:
             volume.notes.change_chat(chat, reading=None, gave_up=False, is_stored=False)
         _store(volume, whole, found, sorted(wanted))
@@ -213,15 +213,15 @@ def finish(export: Path, answer: str, host: Path, data: Path) -> str:
     """Delete the export and everything that only the import needs. Raven can already run."""
     notes = NotesFile(data)
     if not notes.now.chats:
-        raise Refused(NOTHING_THERE)
+        raise RefusedError(NOTHING_THERE)
     waiting = sum(not (each.reading or each.gave_up) for each in notes.now.chats.values())
     if waiting and not _has_run(data):  # Once it has, nothing can come in or be read any more.
-        raise Refused(NOT_READ.format(count=waiting))
+        raise RefusedError(NOT_READ.format(count=waiting))
     if answer != "yes":
-        raise Refused(NO_YES)
+        raise RefusedError(NO_YES)
     if not notes.now.export_is_gone:
         if export_id(export) != notes.now.export:
-            raise Refused(OTHER_EXPORT)
+            raise RefusedError(OTHER_EXPORT)
         empty_export(export)
         notes.change(export_is_gone=True)
     was_there = export.exists()

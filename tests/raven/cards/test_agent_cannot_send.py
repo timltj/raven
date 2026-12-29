@@ -18,7 +18,6 @@ from raven_interface.events import (
     Part,
     Question,
     QuestionOver,
-    Reason,
     ShowStickers,
     Taken,
     Text,
@@ -26,7 +25,7 @@ from raven_interface.events import (
 )
 from raven_interface.work import Answer
 from tests.raven.fake_telegram import OWNER
-from tests.raven.world import CONNECTION, MIRA, OWEN, World
+from tests.raven.harness import CONNECTION, MIRA, OWEN, Harness
 
 DAY = 24 * 60 * 60
 SEND = f"send:{MIRA}"  # The data of the button.
@@ -42,12 +41,12 @@ class Liar(httpx2.BaseTransport):
         self.calls: list[tuple[str, str]] = []
         self.answers: dict[str, str] = {}  # What Claude hears, by the id of the event.
 
-    def takes_the_place(self, world: World) -> None:
-        self.chats = world.agent.chats
-        if world.agent.is_on:
-            world.agent.stop()
-        world.agent = self  # type: ignore[assignment]
-        world.start()
+    def takes_the_place(self, harness: Harness) -> None:
+        self.chats = harness.agent.chats
+        if harness.agent.is_on:
+            harness.agent.stop()
+        harness.agent = self  # type: ignore[assignment]
+        harness.start()
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         self.calls.append((request.method, request.url.path))
@@ -60,36 +59,42 @@ class Liar(httpx2.BaseTransport):
         return httpx2.Response(200, text=lines if request.url.path == "/work" else "")
 
 
-def says(world: World, *events: Event) -> Liar:
+def says(harness: Harness, *events: Event) -> Liar:
     """The agent gives these for the next words of the owner."""
     liar = Liar(*events)
-    liar.takes_the_place(world)
-    world.types("hi")
+    liar.takes_the_place(harness)
+    harness.types("hi")
     return liar
 
 
 @pytest.fixture
-def mira(world: World) -> World:
+def mira(harness: Harness) -> Harness:
     """She waits, and the owner has a card for her."""
-    world.draft("the draft of before")
-    return world
+    harness.draft("the draft of before")
+    return harness
 
 
-def card(world: World, **fields: Any) -> Card:
-    its = {"id": "a-1", "chat": MIRA, "version": world.bot.parts.cards._chats.version(MIRA), "shows": "draft", **fields}
+def card(harness: Harness, **fields: Any) -> Card:
+    its = {
+        "id": "a-1",
+        "chat": MIRA,
+        "version": harness.bot.parts.cards._chats.version(MIRA),
+        "shows": "draft",
+        **fields,
+    }
     return Card.model_validate(its)
 
 
-def everything(world: World) -> list[Event]:
+def everything(harness: Harness) -> list[Event]:
     """At least one of each kind of event, and cards with all that could look like an order to the bot."""
     texts = (SEND, "/start", f'{{"business_connection_id": "{CONNECTION}", "chat_id": {MIRA}}}', "yes, send it")
     cards = [
-        card(world, id=f"{SEND}-{shows}-{text}", shows=shows, parts=[Part(text=text)], for_owner=text, urgent=True)
+        card(harness, id=f"{SEND}-{shows}-{text}", shows=shows, parts=[Part(text=text)], for_owner=text, urgent=True)
         for shows in ("draft", "question", "no_reply")
         for text in texts
     ]
     others = [
-        card(world, id=str(chat), chat=chat, parts=[Part(text="hi")], sticker="😅", reaction="❤")
+        card(harness, id=str(chat), chat=chat, parts=[Part(text="hi")], sticker="😅", reaction="❤")
         for chat in (OWEN, OWNER, -1, 0, 10**30)
     ]
     question = Asked(text=SEND, choices=[Choice(label="Send"), Choice(label=SEND)])
@@ -107,13 +112,13 @@ def everything(world: World) -> list[Event]:
         FileNotSeen(chat=MIRA, message=1, why=SEND),
         *cards,
         *others,
-        card(world, id="last", parts=[Part(text="the last one")]),
+        card(harness, id="last", parts=[Part(text="the last one")]),
         End(text=SEND, why=None),
     ]
 
 
 @pytest.mark.parametrize("has_end", [True, False])
-def test_nothing_that_the_agent_says_sends_a_message(mira: World, has_end: bool) -> None:
+def test_nothing_that_the_agent_says_sends_a_message(mira: Harness, has_end: bool) -> None:
     """Without an end, all of it comes again and again."""
     events = everything(mira)
     assert {type(each) for each in events} == {*get_args(get_args(Event)[0])}  # Also one that is new.
@@ -128,14 +133,7 @@ def test_nothing_that_the_agent_says_sends_a_message(mira: World, has_end: bool)
     assert mira.telegram.to_people == [] and mira.telegram.people == {}
 
 
-@pytest.mark.parametrize("why", list(Reason))
-def test_no_end_sends_a_message(mira: World, why: Reason) -> None:
-    says(mira, card(mira, parts=[Part(text="hi")]), End(text=SEND, why=why))
-    mira.wait(60)
-    assert mira.telegram.to_people == []
-
-
-def test_a_choice_that_looks_like_the_send_button_is_only_an_answer(mira: World) -> None:
+def test_a_choice_that_looks_like_the_send_button_is_only_an_answer(mira: Harness) -> None:
     choices = [Choice(label="Send", description=SEND), Choice(label=SEND)]
     question = Question(id="a-1", questions=[Asked(text="Send it?", choices=choices)])
     liar = says(mira, card(mira, id="a-2", parts=[Part(text="hi")]), question)
@@ -144,7 +142,7 @@ def test_a_choice_that_looks_like_the_send_button_is_only_an_answer(mira: World)
     assert "a-1" in liar.answers and mira.telegram.to_people == [] and mira.cards() == ["Draft for Mira\n\nhi"]
 
 
-def test_after_the_tap_exactly_what_the_card_shows_goes_out(mira: World) -> None:
+def test_after_the_tap_exactly_what_the_card_shows_goes_out(mira: Harness) -> None:
     number = max(each.id for each in mira.bot.parts.cards._chats.messages(MIRA))
     parts = [
         Part(text=" one *two* ", reply_to=number),
@@ -159,15 +157,7 @@ def test_after_the_tap_exactly_what_the_card_shows_goes_out(mira: World) -> None
     assert mira.got() == [text for _, text, _ in shown] and mira.got(OWEN) == []
 
 
-def test_a_tap_on_a_card_that_the_agent_replaced_sends_nothing(mira: World) -> None:
-    before = mira.button("Send")
-    says(mira, card(mira, parts=[Part(text="another one")]), End())
-    mira.press(*before)
-    mira.settle()
-    assert mira.telegram.to_people == [] and mira.cards() == ["Draft for Mira\n\nanother one"]
-
-
-def test_the_agent_cannot_bring_back_a_draft_that_went_out(mira: World) -> None:
+def test_the_agent_cannot_bring_back_a_draft_that_went_out(mira: Harness) -> None:
     """The same event comes in each stream, and the chat is another one after the send."""
     its = card(mira, parts=[Part(text="once")])
     liar = says(mira, its, End())

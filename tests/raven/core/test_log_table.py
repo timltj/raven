@@ -1,4 +1,4 @@
-"""The table of all log codes in `docs/log.md` is the catalogue in `core/events.py`.
+"""The table of all log codes in `docs/logging.md` is the catalogue in `core/events.py`.
 
 After a change there, write the table again: uv run python -m tests.raven.core.test_log_table
 """
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from raven.core.events import catalogue
 
-README = Path(__file__).parents[3] / "docs/log.md"
+README = Path(__file__).parents[3] / "docs/logging.md"
 BEGIN, END = "<!-- log codes: made from core/events.py -->\n", "<!-- end of the log codes -->"
 
 

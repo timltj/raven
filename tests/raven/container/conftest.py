@@ -3,26 +3,20 @@ from collections.abc import Iterator
 import pytest
 
 from tests.conftest import Build
-from tests.raven.container.alone import alone
 from tests.raven.container.behind_proxy import FOR_THE_AGENT
-from tests.raven.container.both import MIRA, Both
+from tests.raven.container.locks import alone
 from tests.raven.container.run import docker
-
-
-@pytest.fixture(scope="session")
-def image(build: Build) -> str:
-    """The one of the app."""
-    return build("app")
+from tests.raven.container.stack import MIRA, Stack
 
 
 @pytest.fixture(scope="module")
-def both(build: Build, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Both]:
+def stack(build: Build, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stack]:
     """A start of its own for each file, so that the files can run side by side."""
     with alone(*(each.replace("/", "-") for each in FOR_THE_AGENT)) as network:
-        yield from _started(Both(tmp_path_factory.mktemp("agent"), network.replace("-", "/")), build)
+        yield from _started(Stack(tmp_path_factory.mktemp("agent"), network.replace("-", "/")), build)
 
 
-def _started(its: Both, build: Build) -> Iterator[Both]:
+def _started(its: Stack, build: Build) -> Iterator[Stack]:
     try:
         for target, name in (("app", its.name), ("agent", its.agent)):
             assert docker("tag", build(target), f"{name}:test").returncode == 0
@@ -32,4 +26,7 @@ def _started(its: Both, build: Build) -> Iterator[Both]:
         yield its
     finally:
         its.compose("down", "--volumes")
+        docker(
+            "volume", "rm", "--force", f"{its.name}-data", f"{its.agent}"
+        )  # Those of a restore, which Compose doesn't know.
         docker("rmi", f"{its.name}:test", f"{its.agent}:test")  # Not the one of the proxy, which others use too.

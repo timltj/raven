@@ -8,8 +8,8 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
-from raven.core.scrub import PHONE
-from raven.telegram.link_endings import ENDINGS
+from raven.core.redaction import PHONE
+from raven.telegram.top_level_domains import ENDINGS
 
 # A part of a name between two dots, and what can stand before an "@", as Telegram reads them:
 # https://github.com/tdlib/td/blob/master/td/telegram/MessageEntity.cpp (`match_urls` and `fix_url`, read 27 Dec 2026)

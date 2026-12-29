@@ -1,4 +1,4 @@
-# Ruff comes from uv.lock, so that there is only one version of it to update.
+# The tools come from uv.lock, so that there is only one version of each to update.
 repos:
   - repo: local
     hooks:
@@ -14,3 +14,8 @@ repos:
         language: system
         types_or: [python, pyi]
         require_serial: true
+      - id: shellcheck
+        name: shellcheck
+        entry: uv run --frozen shellcheck --severity warning
+        language: system
+        types: [shell]

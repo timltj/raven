@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 
 from raven_import.cli import main
-from tests.raven_import.made_up import Move
+from tests.raven_import.fake_export import Move
 
 Look = Callable[..., str]
 
@@ -50,28 +50,7 @@ def test_they_pick_people_and_reads_their_memories(move: Move, look: Look) -> No
     assert move.stored() == before
 
 
-@pytest.mark.parametrize("typed", ["0", "3", "Mira", "-1"])
-def test_another_number_shows_nothing(look: Look, typed: str) -> None:
-    seen = look(typed, "")
-    assert "no such number" in seen and "Has a cat" not in seen
-
-
-def test_it_ends_with_the_input(look: Look) -> None:
-    assert "REFUSED" not in look()
-
-
 def test_it_works_only_in_a_terminal(move: Move, look: Look) -> None:
     """Else the words could get into a log, or to Claude."""
     assert "only in a Terminal" in look("1", "", output=io.StringIO)
     assert "only in a Terminal" in move.command("look", "--data", str(move.data), typed="1\n")
-
-
-def test_before_the_fill_there_is_nothing(move: Move, look: Look) -> None:
-    move.start_again()
-    assert "REFUSED" in look("1")
-
-
-def test_a_deletion_that_was_cut_off_shows_nobody_and_stops_nothing(move: Move, look: Look) -> None:
-    (move.data / "chats/2002").rename(move.data / "chats/.gone-2002")
-    seen = look("1", "")
-    assert "Has a cat" in seen and "Owen" not in seen

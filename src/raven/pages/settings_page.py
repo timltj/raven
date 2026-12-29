@@ -8,12 +8,12 @@ and never "the other one", so a double tap changes nothing.
 from collections.abc import Callable
 from typing import Literal, get_args
 
-from raven.agent.client import AgentAway, AgentClient
+from raven.agent.client import AgentAwayError, AgentClient
 from raven.core.events import Button
 from raven.telegram.bot_chat import MENU, BotChat
 from raven.telegram.links import break_links
-from raven.telegram.pages import MOST, TO_HELP, arrows, one_page
-from raven.telegram.styled import Styled, bold, lines, paragraphs, title
+from raven.telegram.pagination import MOST, TO_HELP, arrows, one_page
+from raven.telegram.rich_text import RichText, bold, lines, paragraphs, title
 from raven_interface.work import Choices, Settings
 
 Row = list[tuple[str, str]]
@@ -55,7 +55,7 @@ class SettingsPage:
         try:
             before = self._client.choices().settings
             choices = self._client.choose(_changed(before, what, value))
-        except AgentAway:  # Or it refused, because this can't be chosen any more.
+        except AgentAwayError:  # Or it refused, because this can't be chosen any more.
             self._open("", message)
             return NOT_SAVED
         self._on_changed()
@@ -67,7 +67,7 @@ class SettingsPage:
     def _open(self, page: str, message: int | None, number: int = 0) -> None:
         try:
             choices = self._client.choices()
-        except AgentAway:
+        except AgentAwayError:
             self._bot_chat.put(MENU, AWAY, [TO_HELP], message=message)
             return
         self._show(page, choices, message, number)
@@ -96,7 +96,7 @@ def _page_of(what: str) -> str:
     return SKILLS if what in ("skill_on", "skill_off") else ""
 
 
-def _front(choices: Choices) -> tuple[Styled, list[Row]]:
+def _front(choices: Choices) -> tuple[RichText, list[Row]]:
     its = choices.settings
     now = next((each for each in choices.models if each.id == its.model), None)
     off = [each.name for each in choices.tools if each.id in its.tools_off]
@@ -122,7 +122,7 @@ def _front(choices: Choices) -> tuple[Styled, list[Row]]:
     ]
 
 
-def _tools(choices: Choices) -> tuple[Styled, list[Row]]:
+def _tools(choices: Choices) -> tuple[RichText, list[Row]]:
     off = choices.settings.tools_off
     rows = [
         [(f"{each.name}: {'off' if each.id in off else 'on'}", _choose("on" if each.id in off else "off", each.id))]
@@ -131,7 +131,7 @@ def _tools(choices: Choices) -> tuple[Styled, list[Row]]:
     return lines(title("What I can use"), ABOUT_TOOLS), [*rows, TO_SETTINGS]
 
 
-def _skills(choices: Choices, number: int) -> tuple[Styled, list[Row]]:
+def _skills(choices: Choices, number: int) -> tuple[RichText, list[Row]]:
     off = choices.settings.skills_off
     shown, number, count = one_page(choices.skills, number)
     rows = [

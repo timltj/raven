@@ -1,5 +1,5 @@
 """What the agent can read of the chats: `data/history/`, with a file for each chat, an index, and a list of the owner's stickers. The bot writes it, and
-the agent has only this folder of the bot's data, and only to read (`container/compose.yaml`).
+the agent has only this folder of the bot's data, and only to read (`docker/compose.yaml`).
 
 It is a copy, so that nothing gets there that isn't for Claude: no username, no mark of a surname, no link with a private
 detail in it, and no number of a file at Telegram.
@@ -10,12 +10,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from raven.chats.chats import Chats, names_of
-from raven.chats.files import file_of, for_claude
-from raven.chats.for_claude import message_for_claude
+from raven.chats.attachments import file_of, for_claude
+from raven.chats.prompt_format import message_for_claude
 from raven.chats.state import Message
+from raven.chats.store import ChatStore, names_of
 from raven.core.clock import written
-from raven.core.files import write_whole
+from raven.core.storage import write_whole
 
 FOLDER = "history"
 INDEX = "index.json"
@@ -23,7 +23,7 @@ STICKERS = "stickers.jsonl"
 
 
 class History:
-    def __init__(self, data: Path, chats: Chats, stickers: Callable[[], str] = lambda: "") -> None:
+    def __init__(self, data: Path, chats: ChatStore, stickers: Callable[[], str] = lambda: "") -> None:
         """`stickers`: a line for each one that the owner has, or nothing."""
         self._stickers = stickers
         self._folder = data / FOLDER

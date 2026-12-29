@@ -10,7 +10,7 @@ from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.clock import MINUTE
 from raven.core.log import Log
-from raven.telegram.api import Telegram, TelegramError, TelegramRejected
+from raven.telegram.api import Telegram, TelegramError, TelegramRejectedError
 
 COMMANDS = {
     "inbox": "Who's waiting",
@@ -41,7 +41,7 @@ class Menu:
         try:
             self._call_telegram()
         except TelegramError as error:
-            if not isinstance(error, TelegramRejected) or error.code == TOO_MANY_CALLS:
+            if not isinstance(error, TelegramRejectedError) or error.code == TOO_MANY_CALLS:
                 self._next_try = self._clock() + RETRY
             self._log.event(E.MENU_NOT_SET)
 

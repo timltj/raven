@@ -7,10 +7,10 @@ from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
-from raven_agent.files.attachments import Attachments
 from raven_agent.jobs import Job
+from raven_agent.storage.attachments import Attachments
+from raven_interface.attachments import OWN
 from raven_interface.events import Card, CardFields, ShowStickers
-from raven_interface.files import OWN
 from raven_interface.tools import SERVER
 
 ABOUT_CARD = (

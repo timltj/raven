@@ -12,7 +12,7 @@ from raven.core.clock import is_night
 from raven.core.events import Button
 from raven.telegram.access import IS_OFF
 from raven.telegram.bot_chat import CONNECTION, MENU, BotChat
-from raven.telegram.styled import Styled, bold, lines, paragraphs, struck, title
+from raven.telegram.rich_text import RichText, bold, lines, paragraphs, struck, title
 
 WHAT_I_DO = "I read your chats and draft replies in your style. Nothing goes out until you tap Send."
 STEPS = ("1. Pair your account", "2. Connect me to your chats", "3. Get your first draft")
@@ -90,7 +90,7 @@ class Welcome:
             return Step.CONNECT
         return Step.DRAFT if connection.can_reply else Step.RIGHT
 
-    def _is_ready(self) -> Styled:
+    def _is_ready(self) -> RichText:
         """For an owner who is set up: that all is ready, or what is missing."""
         if (step := self._step()) is not Step.DRAFT:
             return IS_OFF if step is Step.CONNECT else NO_RIGHT

@@ -7,12 +7,12 @@ becomes one that tells the owner to look at the chat.
 
 from typing import Any
 
-from raven.cards.can_send import BECAUSE, CanSend
 from raven.cards.cards import Cards
 from raven.cards.outcomes import Became, Outcomes, parts_of
 from raven.cards.replies import Replies
-from raven.chats.chats import Chats
+from raven.cards.send_permission import BECAUSE, SendPermission
 from raven.chats.state import Card, Message, Sticker
+from raven.chats.store import ChatStore
 from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.events import By, NoSend, Shows, Unsure
@@ -21,8 +21,8 @@ from raven.telegram.api import (
     Call,
     Gateway,
     TelegramError,
-    TelegramNotReached,
-    TelegramRejected,
+    TelegramNotReachedError,
+    TelegramRejectedError,
 )
 from raven.telegram.bot_chat import NO_PREVIEW
 
@@ -44,10 +44,10 @@ class Send:
         self,
         gateway: Gateway,
         app: AppState,
-        chats: Chats,
+        chats: ChatStore,
         cards: Cards,
         replies: Replies,
-        can_send: CanSend,
+        can_send: SendPermission,
         outcomes: Outcomes,
         log: Log,
     ) -> None:
@@ -81,8 +81,8 @@ class Send:
                 self._chats.change(chat, card=card.model_copy(update={"tried": number}))
                 try:
                     sent = self._gateway.call(method, **params)
-                except (TelegramNotReached, TelegramRejected) as error:
-                    code = error.code if isinstance(error, TelegramRejected) else 0
+                except (TelegramNotReachedError, TelegramRejectedError) as error:
+                    code = error.code if isinstance(error, TelegramRejectedError) else 0
                     if code and code not in NOT_SENT:
                         return self._not_sure(chat, Unsure.NO_ANSWER)
                     log.event(E.SEND_REJECTED, part=number, parts=len(calls), code=code)
@@ -136,7 +136,7 @@ class Send:
         self._chats.change(
             chat,
             card=self._cards.after(card, note),
-            maybe_sent=[*state.maybe_sent, self._chats.scrub(chat, maybe)],
+            maybe_sent=[*state.maybe_sent, self._chats.redact(chat, maybe)],
         )
         self._log.in_run(chat, card.run).event(E.SEND_UNCLEAR, part=card.tried, parts=len(parts), why=why)
         self._outcomes.tell(chat, card, Became.SENT_UNCLEAR)
@@ -177,7 +177,7 @@ class Send:
 
     def _keep(self, chat: int, card: Card, number: int, sent: dict[str, Any]) -> None:
         """Put a sent message in the history. If Telegram reports it too, its number is known already."""
-        text = self._chats.scrub(chat, parts_of(card)[number - 1])
+        text = self._chats.redact(chat, parts_of(card)[number - 1])
         self._chats.put(
             chat, Message(id=sent["message_id"], at=sent["date"], by=By.OWNER, text=text, not_their_words=True)
         )

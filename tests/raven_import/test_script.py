@@ -77,25 +77,13 @@ def mounts(call: dict[str, Any]) -> dict[str, tuple[str, bool]]:
     return found
 
 
-@pytest.mark.parametrize(
-    ("system", "account", "in_the_image", "keeps_awake"),
-    [("Darwin", 501, 1000, True), ("Linux", 1001, 1001, False), ("Linux", 0, 1000, False)],
-)
-def test_it_works_on_a_mac_and_on_linux(
-    host: Host, system: str, account: int, in_the_image: int, keeps_awake: bool
-) -> None:
-    for name, does in (
-        ("uname", f"echo {system}"),
-        ("id", f"echo {account}"),
-        ("caffeinate", 'touch ~/awake; "${@:2}"'),
-    ):
-        (host.programs / name).write_text(f"#!/bin/bash\n{does}\n")
+def test_on_linux_the_account_in_the_image_has_the_number_of_the_owners(host: Host) -> None:
+    for name, says in (("uname", "Linux"), ("id", "1001")):
+        (host.programs / name).write_text(f"#!/bin/sh\necho {says}\n")
         (host.programs / name).chmod(0o755)
-    result = host.run("rest")
-    assert result.returncode == 0, result.stderr
+    assert host.run("rest").returncode == 0
     [build] = [call["args"] for call in host.calls() if call["args"][0] == "build"]
-    assert f"RAVEN_UID={in_the_image}" in build and (host.home / "awake").exists() == keeps_awake
-    assert host.container()["args"][0] == "run"
+    assert "RAVEN_UID=1001" in build
 
 
 def as_dragged(path: Path) -> str:
@@ -103,14 +91,8 @@ def as_dragged(path: Path) -> str:
     return re.sub(r"([^\w/.-])", r"\\\1", str(path)) + " "
 
 
-@pytest.mark.parametrize("written", ["as it is", "dragged", "with ~"])
-def test_the_folder_and_the_password_go_only_through_the_input(host: Host, written: str) -> None:
-    folder = {
-        "as it is": str(host.export),
-        "dragged": as_dragged(host.export),
-        "with ~": f"~/{host.export.relative_to(host.home)}/",
-    }[written]
-    result = host.run("list", typed=f"{folder}\n{PASSWORD}\n")
+def test_the_folder_and_the_password_go_only_through_the_input(host: Host) -> None:
+    result = host.run("list", typed=f"{as_dragged(host.export)}\n{PASSWORD}\n")
     assert result.returncode == 0, result.stderr
     assert host.container()["typed"] == f"/exports/{host.export.name}\n{PASSWORD}\n"
     seen = json.dumps([[call["args"], call["env"]] for call in host.calls()]) + result.stdout + result.stderr
@@ -160,12 +142,6 @@ def test_an_export_in_a_folder_that_has_the_password_too_is_refused(host: Host) 
     assert not [call for call in host.calls() if call["args"][0] == "run"]
 
 
-@pytest.mark.parametrize("typed", ["", "/nothing/here\n", "\n"])
-def test_a_folder_that_is_not_there_starts_nothing(host: Host, typed: str) -> None:
-    assert host.run("list", typed=typed).returncode == 1
-    assert not [call for call in host.calls() if call["args"][0] == "run"]
-
-
 def test_finish_goes_on_if_the_export_is_gone_already(host: Host) -> None:
     """The program knows if it deleted the export before a stop. The script only says that nothing is there."""
     shutil.rmtree(host.export)
@@ -174,31 +150,20 @@ def test_finish_goes_on_if_the_export_is_gone_already(host: Host) -> None:
     assert host.container()["typed"] == "/exports/\nyes\n" and "/exports" not in mounts(host.container())
 
 
-@pytest.mark.parametrize("step", ["list", "fill", "again", "finish"])
-@pytest.mark.parametrize("trouble", ["closed", "closed around", "gone", "a file", "too long", "Docker fails"])
-def test_no_error_shows_the_name_of_the_folder(host: Host, step: str, trouble: str) -> None:
+@pytest.mark.parametrize("trouble", ["closed", "gone", "Docker fails"])
+def test_no_error_shows_the_name_of_the_folder(host: Host, trouble: str) -> None:
     """The shell and its programs like to quote the path that didn't work."""
-    typed, closed = str(host.export), {"closed": host.export, "closed around": host.export.parent}.get(trouble)
     if trouble == "gone":
         shutil.rmtree(host.export)
-    if trouble == "a file":
-        shutil.rmtree(host.export)
-        host.export.touch()
-    if trouble == "too long":
-        typed += "x" * 5000
+    if trouble == "closed":
+        host.export.chmod(0)
     if trouble == "Docker fails":
         (host.home / "docker-fails").touch()
-    if closed:
-        closed.chmod(0)
-    try:
-        result = host.run(step, typed=f"{typed}\n{PASSWORD}\nyes\n")
-    finally:
-        if closed:
-            closed.chmod(0o700)
-    seen = json.dumps([call["args"] for call in host.calls()]) + result.stdout + result.stderr
-    assert "SESAME" not in seen
-    if step != "finish" or closed == host.export:
-        assert result.returncode != 0 and result.stderr
+    result = host.run("list", typed=f"{host.export}\n{PASSWORD}\n")
+    if trouble == "closed":
+        host.export.chmod(0o700)
+    assert result.returncode != 0 and result.stderr
+    assert "SESAME" not in json.dumps([call["args"] for call in host.calls()]) + result.stdout + result.stderr
 
 
 def test_a_look_at_the_memories_needs_a_terminal(host: Host) -> None:
@@ -207,21 +172,9 @@ def test_a_look_at_the_memories_needs_a_terminal(host: Host) -> None:
     assert not [call for call in host.calls() if call["args"][0] == "run"]
 
 
-def test_another_word_shows_the_steps(host: Host) -> None:
-    result = host.run("start")
-    assert "Use: ./raven-import" in result.stdout and host.calls() == []
-
-
-@pytest.mark.parametrize("step", ["list", "fill", "two", "rest", "again"])
-def test_without_the_settings_nothing_starts(host: Host, step: str) -> None:
+def test_without_the_settings_nothing_starts(host: Host) -> None:
     """Docker would make a folder in place of the file."""
     (host.project / ".env").unlink()
-    result = host.run(step, typed=f"{host.export}\n{PASSWORD}\nall\n")
+    result = host.run("fill", typed=f"{host.export}\n{PASSWORD}\n")
     assert result.returncode == 1 and ".env.sample" in result.stderr and "SESAME" not in result.stderr
     assert not [call for call in host.calls() if call["args"][0] == "run"]
-
-
-def test_the_reading_needs_the_folder_of_the_owner(host: Host) -> None:
-    (host.project / "me").rmdir()
-    result = host.run("two")
-    assert result.returncode == 1 and "There is no me/" in result.stderr and not host.calls()

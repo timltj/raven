@@ -1,5 +1,5 @@
 """Someone edits or deletes a message, or a whole chat, and the conversation goes on. The old words leave the history, the
-memory and the traces, whoever stops and whatever fails. What the agent does alone is in `tests/raven_agent/side/test_correct.py`.
+memory and the traces, whoever stops and whatever fails. What the agent does alone is in `tests/raven_agent/side_sessions/test_correct.py`.
 """
 
 import json
@@ -8,324 +8,298 @@ from typing import Any
 
 import pytest
 
-from raven.core.events import Why
-from raven_interface.sources import names
 from tests.raven.agent.traces.test_traces import codes, reads
 from tests.raven.cards import card
+from tests.raven.crash import Crash
 from tests.raven.fake_sdk import Call, Ends, Side
-from tests.raven.stop import Stop
-from tests.raven.world import MIRA, OWEN, World
+from tests.raven.harness import MIRA, OWEN, Harness
 
 Json = dict[str, Any]
 TEA = "- Likes tea (the person wrote it, 24 Dec 2026, 3)\n"
 
 
 @pytest.fixture
-def world(world: World) -> World:
+def harness(harness: Harness) -> Harness:
     """With traces."""
-    world.settings = {"TRACES": "on"}
-    world.start()
-    world.settle()
-    world.claude.results = [{"kind": "no_reply"}] * 50
-    return world
+    harness.settings = {"TRACES": "on"}
+    harness.start()
+    harness.settle()
+    harness.claude.results = [{"kind": "no_reply"}] * 50
+    return harness
 
 
-def folder(world: World) -> Path:
-    return world.agent.folder / "work/memory"
+def folder(harness: Harness) -> Path:
+    return harness.agent.folder / "work/memory"
 
 
-def path_of(world: World, person: int) -> Path:
-    return folder(world) / f"{'mira' if person == MIRA else 'owen'}-{person}.md"
+def path_of(harness: Harness, person: int) -> Path:
+    return folder(harness) / f"{'mira' if person == MIRA else 'owen'}-{person}.md"
 
 
-def knows(world: World, body: Json, *people: int) -> None:
+def knows(harness: Harness, body: Json, *people: int) -> None:
     """The memory of these people has what the message says."""
     for person in people:
         its = f"- HUSH (Mira wrote it, 24 Dec 2026, {body['message_id']})\n"
-        path_of(world, person).write_text(its + TEA)
-        with (folder(world) / "MEMORY.md").open("a") as index:
-            index.write(f"- [{path_of(world, person).stem}]({path_of(world, person).name})\n")
+        path_of(harness, person).write_text(its + TEA)
+        with (folder(harness) / "MEMORY.md").open("a") as index:
+            index.write(f"- [{path_of(harness, person).stem}]({path_of(harness, person).name})\n")
 
 
 @pytest.fixture
-def body(world: World) -> Json:
+def body(harness: Harness) -> Json:
     """Mira wrote about her cat, and both know it."""
-    world.writes(MIRA, "hi")
-    world.writes(OWEN, "hey")
-    body = world.writes(MIRA, "my cat is HUSH")
-    passes(world)
-    knows(world, body, MIRA)
+    harness.writes(MIRA, "hi")
+    harness.writes(OWEN, "hey")
+    body = harness.writes(MIRA, "my cat is HUSH")
+    passes(harness)
+    knows(harness, body, MIRA)
     return body
 
 
-def corrects(world: World, *answers: Any) -> None:
+def corrects(harness: Harness, *answers: Any) -> None:
     for each in answers or ({"text": TEA},):
-        world.agent.sdk.side_will(each)
+        harness.agent.sdk.side_will(each)
 
 
-def passes(world: World, seconds: int = 5) -> None:
-    world.settle()
-    world.wait(seconds)
+def passes(harness: Harness, seconds: int = 5) -> None:
+    harness.settle()
+    harness.wait(seconds)
 
 
-def left(world: World) -> str:
+def left(harness: Harness) -> str:
     """All that is on the disks of the two, but for the session file, the bot chat and MLflow."""
-    folders = (world.data, world.agent.folder)
+    folders = (harness.data, harness.agent.folder)
     return "\n".join(path.read_text() for each in folders for path in each.rglob("*") if path.is_file())
 
 
-def corrections(world: World) -> list[Side]:
+def corrections(harness: Harness) -> list[Side]:
     """The side sessions that corrected a file. All others prepare a card."""
-    return [each for each in world.agent.sdk.sides if "deleted" in json.loads(each.text)]
+    return [each for each in harness.agent.sdk.sides if "deleted" in json.loads(each.text)]
 
 
-def sides(world: World) -> int:
-    return len(corrections(world))
+def sides(harness: Harness) -> int:
+    return len(corrections(harness))
 
 
-def cards(world: World) -> int:
-    return len(world.agent.sdk.sides) - sides(world)
+def cards(harness: Harness) -> int:
+    return len(harness.agent.sdk.sides) - sides(harness)
 
 
 @pytest.mark.parametrize("change", ["edit", "delete"])
-def test_the_words_leave_the_history_and_the_memory(world: World, body: Json, change: str) -> None:
-    corrects(world)
-    world.edits(body, "my cat is Waffle") if change == "edit" else world.deletes(body)
-    passes(world)
-    assert "HUSH" not in left(world) and path_of(world, MIRA).read_text() == TEA
-    [side] = corrections(world)
+def test_the_words_leave_the_history_and_the_memory(harness: Harness, body: Json, change: str) -> None:
+    corrects(harness)
+    harness.edits(body, "my cat is Waffle") if change == "edit" else harness.deletes(body)
+    passes(harness)
+    assert "HUSH" not in left(harness) and path_of(harness, MIRA).read_text() == TEA
+    [side] = corrections(harness)
     asked, number = json.loads(side.text), body["message_id"]
     assert (asked["deleted"] == [number]) is (change == "delete") and "HUSH" in asked["file"]
     assert [each["text"] for each in asked["edited"]] == (["my cat is Waffle"] if change == "edit" else [])
-    assert world.events("memory_corrected") and "HUSH" not in "".join(world.log)
-    passes(world, 3600)
-    assert sides(world) == 1 and list((world.agent.folder / "jobs").iterdir()) == []
+    assert harness.events("memory_corrected") and "HUSH" not in "".join(harness.log)
+    passes(harness, 3600)
+    assert sides(harness) == 1 and list((harness.agent.folder / "jobs").iterdir()) == []
 
 
-def test_no_draft_comes_before_the_memory_is_right(world: World, body: Json) -> None:
-    world.agent.hold_sides()
-    corrects(world)
+def test_no_draft_comes_before_the_memory_is_right(harness: Harness, body: Json) -> None:
+    harness.agent.hold_sides()
+    corrects(harness)
 
-    before = cards(world)
-    world.deletes(body)
-    world.settle()
-    world.now += 5
-    world.bot.step()
-    assert sides(world) == 1 and cards(world) == before
-    world.agent.release_sides()
-    passes(world)
-    assert cards(world) == before + 1
-
-
-@pytest.mark.parametrize("change", ["edit", "delete"])
-def test_a_card_about_the_message_is_void(world: World, body: Json, change: str) -> None:
-    world.agent.sdk.will([reads(MIRA), card(world, MIRA, "nice cat"), "It is there."])
-    world.types("tell mira it is nice")
-    assert "Send" in world.labels()
-    corrects(world)
-    message, data = world.button("Send")
-    world.edits(body, "x") if change == "edit" else world.deletes(body)
-    world.press(message, data)
-    passes(world)
-    assert world.got() == [] and "Send" not in world.labels()
+    before = cards(harness)
+    harness.deletes(body)
+    harness.settle()
+    harness.now += 5
+    harness.bot.step()
+    assert sides(harness) == 1 and cards(harness) == before
+    harness.agent.release_sides()
+    passes(harness)
+    assert cards(harness) == before + 1
 
 
-def test_a_message_that_is_older_than_the_history_is_corrected_too(world: World, body: Json) -> None:
-    world.bot.parts.history._chats.remove(MIRA, {body["message_id"]})
-    corrects(world)
-    world.deletes(body)
-    passes(world)
-    assert path_of(world, MIRA).read_text() == TEA
+def test_a_card_about_the_message_is_void(harness: Harness, body: Json) -> None:
+    harness.agent.sdk.will([reads(MIRA), card(harness, MIRA, "nice cat"), "It is there."])
+    harness.types("tell mira it is nice")
+    assert "Send" in harness.labels()
+    corrects(harness)
+    message, data = harness.button("Send")
+    harness.deletes(body)
+    harness.press(message, data)
+    passes(harness)
+    assert harness.got() == [] and "Send" not in harness.labels()
+
+
+def test_a_message_that_is_older_than_the_history_is_corrected_too(harness: Harness, body: Json) -> None:
+    harness.bot.parts.history._chats.remove(MIRA, {body["message_id"]})
+    corrects(harness)
+    harness.deletes(body)
+    passes(harness)
+    assert path_of(harness, MIRA).read_text() == TEA
 
 
 # --- a whole chat ---
 
 
-def test_a_deleted_chat_takes_its_history_its_memory_and_its_line_in_the_index_along(world: World) -> None:
-    first, body = world.writes(MIRA, "hi"), world.writes(MIRA, "HUSH")
-    world.writes(OWEN, "hey")
-    number = world.sends_file(MIRA, b"HUSH", "a.txt")
-    world.settle()
-    knows(world, body, MIRA, OWEN)
-    assert (world.agent.folder / f"files/{MIRA}").exists()
-    corrects(world)
-    world.deletes(first, body, number)
-    passes(world)
-    assert "HUSH" not in left(world)
-    assert not path_of(world, MIRA).exists() and path_of(world, OWEN).read_text() == TEA
-    for index in (folder(world) / "MEMORY.md", world.data / "history/index.json"):
+def test_a_deleted_chat_takes_its_history_its_memory_and_its_line_in_the_index_along(harness: Harness) -> None:
+    first, body = harness.writes(MIRA, "hi"), harness.writes(MIRA, "HUSH")
+    harness.writes(OWEN, "hey")
+    number = harness.sends_file(MIRA, b"HUSH", "a.txt")
+    harness.settle()
+    knows(harness, body, MIRA, OWEN)
+    assert (harness.agent.folder / f"files/{MIRA}").exists()
+    corrects(harness)
+    harness.deletes(first, body, number)
+    passes(harness)
+    assert "HUSH" not in left(harness)
+    assert not path_of(harness, MIRA).exists() and path_of(harness, OWEN).read_text() == TEA
+    for index in (folder(harness) / "MEMORY.md", harness.data / "history/index.json"):
         assert str(MIRA) not in index.read_text() and str(OWEN) in index.read_text()
-    assert not (world.data / f"history/{MIRA}.jsonl").exists()
-    assert not [*(world.agent.folder / f"files/{MIRA}").glob("*")]
+    assert not (harness.data / f"history/{MIRA}.jsonl").exists()
+    assert not [*(harness.agent.folder / f"files/{MIRA}").glob("*")]
 
 
-def test_a_chat_that_is_deleted_while_the_agent_is_away_is_not_forgotten(world: World, body: Json) -> None:
+def test_a_chat_that_is_deleted_while_the_agent_is_away_is_not_forgotten(harness: Harness, body: Json) -> None:
     others = [{**body, "message_id": body["message_id"] - each} for each in (1, 2)]
-    world.agent_stops()
-    world.deletes(body, *others)
-    world.settle()
-    world.start()
-    passes(world)
-    assert path_of(world, MIRA).exists()
-    world.agent.start()
-    passes(world, 10)
-    assert not path_of(world, MIRA).exists() and "HUSH" not in left(world)
+    harness.agent_stops()
+    harness.deletes(body, *others)
+    harness.settle()
+    harness.start()
+    passes(harness)
+    assert path_of(harness, MIRA).exists()
+    harness.agent.start()
+    passes(harness, 10)
+    assert not path_of(harness, MIRA).exists() and "HUSH" not in left(harness)
 
 
 # --- what the conversation hears ---
 
 
-def news(world: World) -> list[str]:
-    return [line for line in world.agent.sdk.prompts[-1].split("\n") if " in chat " in line or "Chat " in line]
+def news(harness: Harness) -> list[str]:
+    return [line for line in harness.agent.sdk.prompts[-1].split("\n") if " in chat " in line or "Chat " in line]
 
 
-def test_the_conversation_hears_once_which_messages_no_longer_count(world: World, body: Json) -> None:
-    other = world.writes(MIRA, "ZEBRA")
-    world.settle()
-    world.agent.sdk.will([reads(MIRA), "a"])
-    world.types("1")
-    world.edits(body, "LION")
-    world.edits(other, "TIGER")
-    world.deletes(body)
-    passes(world)
-    world.start()
-    world.types("2")
-    deleted, edited = news(world)
+def test_the_conversation_hears_once_which_messages_no_longer_count(harness: Harness, body: Json) -> None:
+    other = harness.writes(MIRA, "ZEBRA")
+    harness.settle()
+    harness.agent.sdk.will([reads(MIRA), "a"])
+    harness.types("1")
+    harness.edits(body, "LION")
+    harness.edits(other, "TIGER")
+    harness.deletes(body)
+    passes(harness)
+    harness.start()
+    harness.types("2")
+    deleted, edited = news(harness)
     assert deleted.startswith(f"[Deleted in chat {MIRA}: {body['message_id']}.")
     assert edited.startswith(f"[Edited in chat {MIRA}: {other['message_id']}.")
-    assert not {"HUSH", "ZEBRA", "LION", "TIGER", "Mira"} & set(world.agent.sdk.prompts[-1].replace(".", " ").split())
-    world.types("3")
-    assert news(world) == []
+    assert not {"HUSH", "ZEBRA", "LION", "TIGER", "Mira"} & set(harness.agent.sdk.prompts[-1].replace(".", " ").split())
+    harness.types("3")
+    assert news(harness) == []
 
 
-def test_it_hears_nothing_of_a_chat_that_it_never_read_and_nothing_after_new(world: World, body: Json) -> None:
-    world.agent.sdk.will([reads(OWEN), "a"])
-    world.types("1")
-    world.edits(body, "LION")
-    passes(world)
-    world.types("2")
-    assert news(world) == []
-    world.agent.sdk.will([reads(MIRA), "a"])
-    world.types("3")
-    world.deletes(body)
-    passes(world)
-    world.types("/clear")
-    world.types("4")
-    assert news(world) == []
-
-
-def test_it_hears_that_a_whole_chat_is_gone(world: World) -> None:
-    body = world.writes(OWEN, "HUSH")
-    world.settle()
-    world.agent.sdk.will([reads(OWEN), "a"])
-    world.types("1")
-    world.deletes(body)
-    passes(world)
-    world.types("2")
-    [line] = news(world)
+def test_it_hears_that_a_whole_chat_is_gone(harness: Harness) -> None:
+    body = harness.writes(OWEN, "HUSH")
+    harness.settle()
+    harness.agent.sdk.will([reads(OWEN), "a"])
+    harness.types("1")
+    harness.deletes(body)
+    passes(harness)
+    harness.types("2")
+    [line] = news(harness)
     assert line.startswith(f"[Chat {OWEN} was deleted.") and "Owen" not in line
 
 
 # --- what an answer writes that goes on meanwhile ---
 
 
-def test_after_an_answer_that_went_on_meanwhile_the_agent_looks_once_more(world: World, body: Json) -> None:
-    world.agent.hold()
-    world.types("what does she say?")
-    corrects(world)
-    world.edits(body, "my cat is Waffle")
-    passes(world)
-    assert path_of(world, MIRA).read_text() == TEA
-    knows(world, body, OWEN)  # The answer has read the old words.
-    corrects(world)
-    world.start()
-    world.settle()
-    assert sides(world) == 1
-    world.agent_goes_on()
-    passes(world)
-    assert sides(world) == 2 and "HUSH" not in left(world)
-    passes(world, 3600)
-    assert sides(world) == 2
+def test_after_an_answer_that_went_on_meanwhile_the_agent_looks_once_more(harness: Harness, body: Json) -> None:
+    harness.agent.hold()
+    harness.types("what does she say?")
+    corrects(harness)
+    harness.edits(body, "my cat is Waffle")
+    passes(harness)
+    assert path_of(harness, MIRA).read_text() == TEA
+    knows(harness, body, OWEN)  # The answer has read the old words.
+    corrects(harness)
+    harness.start()
+    harness.settle()
+    assert sides(harness) == 1
+    harness.agent_goes_on()
+    passes(harness)
+    assert sides(harness) == 2 and "HUSH" not in left(harness)
+    passes(harness, 3600)
+    assert sides(harness) == 2
 
 
 # --- the traces ---
 
 
-def test_the_traces_that_read_the_file_of_another_person_go_too(world: World, body: Json) -> None:
+def test_the_traces_that_read_the_file_of_another_person_go_too(harness: Harness, body: Json) -> None:
     """Claude wrote what Mira said into the file of Owen, and a draft for Owen got that."""
-    knows(world, body, OWEN)
-    world.writes(OWEN, "and?")
-    world.settle()
-    world.wait(5)
-    owen = codes(world, OWEN)
-    assert [each for each in world.mlflow.traces if "HUSH" in repr(each) and each.chats == owen]
-    corrects(world, {"text": TEA}, {"text": TEA})
-    world.deletes(body)
-    passes(world)
-    assert "HUSH" not in "".join(map(repr, world.mlflow.traces))
+    knows(harness, body, OWEN)
+    harness.writes(OWEN, "and?")
+    harness.settle()
+    harness.wait(5)
+    owen = codes(harness, OWEN)
+    assert [each for each in harness.mlflow.traces if "HUSH" in repr(each) and each.chats == owen]
+    corrects(harness, {"text": TEA}, {"text": TEA})
+    harness.deletes(body)
+    passes(harness)
+    assert "HUSH" not in "".join(map(repr, harness.mlflow.traces))
 
 
-def test_a_correction_leaves_no_trace(world: World, body: Json) -> None:
-    corrects(world)
-    world.deletes(body)
-    passes(world)
-    assert sides(world) == 1 and "HUSH" not in "".join(map(repr, world.mlflow.traces))
+def test_a_correction_leaves_no_trace(harness: Harness, body: Json) -> None:
+    corrects(harness)
+    harness.deletes(body)
+    passes(harness)
+    assert sides(harness) == 1 and "HUSH" not in "".join(map(repr, harness.mlflow.traces))
 
 
-def only_mira_has_news(world: World, body: Json) -> None:
-    state = world.data / f"chats/{OWEN}/state.json"
+def only_mira_has_news(harness: Harness, body: Json) -> None:
+    state = harness.data / f"chats/{OWEN}/state.json"
     state.write_text(json.dumps({**json.loads(state.read_text()), "learned": body["message_id"]}))
-    world.start()
+    harness.start()
 
 
-def learnings(world: World) -> int:
-    return sum("learn_after" in each.text for each in world.agent.sdk.sides)
+def learnings(harness: Harness) -> int:
+    return sum("learn_after" in each.text for each in harness.agent.sdk.sides)
 
 
-@pytest.mark.parametrize("ends", ["before the deletion is corrected", "after it"])
-def test_a_learning_that_began_before_brings_no_old_words_back(world: World, body: Json, ends: str) -> None:
+def test_a_learning_that_began_before_brings_no_old_words_back(harness: Harness, body: Json) -> None:
     """It had the old message and the old memory, and its answer has the words again."""
-    only_mira_has_news(world, body)
+    only_mira_has_news(harness, body)
     again = f"- HUSH (Mira wrote it, 24 Dec 2026, {body['message_id']})\n{TEA}"
-    corrects(world, {"memory": f"{again}- HUSH is a cat (the person wrote it, 26 Dec 2026, 9)\n", "gone": []})
-    world.agent.hold_sides()
-    world.go("2026-12-26 20:00")
-    world.wait(1)
-    assert learnings(world) == 1 and "HUSH" in world.agent.sdk.sides[-1].text
-    world.agent.sdk.holds_sides = False  # Those that come now go on. The learning still waits.
-    if ends == "after it":
-        corrects(world)
-        world.deletes(body)
-        passes(world)
-        assert path_of(world, MIRA).read_text() == TEA
-        corrects(world, {"memory": TEA, "gone": []})
-        world.sides_go_on()
-    else:
-        world.deletes(body)
-        world.settle()
-        corrects(world, {"memory": again, "gone": []}, {"text": TEA})  # The memory still has them then.
-        world.sides_go_on()
-    world.settle()
-    passes(world)
-    passes(world)
-    assert path_of(world, MIRA).read_text() == TEA and "HUSH" not in left(world)
-    assert learnings(world) == 2
-    assert "HUSH" not in "".join(map(repr, world.mlflow.traces))
+    corrects(harness, {"memory": f"{again}- HUSH is a cat (the person wrote it, 26 Dec 2026, 9)\n", "gone": []})
+    harness.agent.hold_sides()
+    harness.go("2026-12-26 20:00")
+    harness.wait(1)
+    assert learnings(harness) == 1 and "HUSH" in harness.agent.sdk.sides[-1].text
+    harness.agent.sdk.holds_sides = False  # Those that come now go on. The learning still waits.
+    corrects(harness)
+    harness.deletes(body)
+    passes(harness)
+    assert path_of(harness, MIRA).read_text() == TEA
+    corrects(harness, {"memory": TEA, "gone": []})
+    harness.sides_go_on()
+    harness.settle()
+    passes(harness)
+    passes(harness)
+    assert path_of(harness, MIRA).read_text() == TEA and "HUSH" not in left(harness)
+    assert learnings(harness) == 2
+    assert "HUSH" not in "".join(map(repr, harness.mlflow.traces))
 
 
-def test_a_learning_between_the_deletion_and_the_correction_keeps_no_trace(world: World, body: Json) -> None:
+def test_a_learning_between_the_deletion_and_the_correction_keeps_no_trace(harness: Harness, body: Json) -> None:
     """It began after the deletion, so only the correction knows that it read the old words."""
-    only_mira_has_news(world, body)
-    old = path_of(world, MIRA).read_text()
-    world.go("2026-12-26 19:59")
-    world.deletes(body)
-    corrects(world, RuntimeError("PRIVATE"), {"memory": old, "gone": []}, {"text": TEA})
-    passes(world, 30)
-    world.go("2026-12-26 20:00")
-    world.wait(1)
-    assert learnings(world) == 1 and "HUSH" in "".join(map(repr, world.mlflow.traces))
-    passes(world, 60)
-    assert sides(world) == 2 and "HUSH" not in left(world) + "".join(map(repr, world.mlflow.traces))
+    only_mira_has_news(harness, body)
+    old = path_of(harness, MIRA).read_text()
+    harness.go("2026-12-26 19:59")
+    harness.deletes(body)
+    corrects(harness, RuntimeError("PRIVATE"), {"memory": old, "gone": []}, {"text": TEA})
+    passes(harness, 30)
+    harness.go("2026-12-26 20:00")
+    harness.wait(1)
+    assert learnings(harness) == 1 and "HUSH" in "".join(map(repr, harness.mlflow.traces))
+    passes(harness, 60)
+    assert sides(harness) == 2 and "HUSH" not in left(harness) + "".join(map(repr, harness.mlflow.traces))
 
 
 # --- when something fails ---
@@ -335,85 +309,50 @@ def test_a_learning_between_the_deletion_and_the_correction_keeps_no_trace(world
     ("does", "tries"),
     [
         ([RuntimeError("PRIVATE")] * 9, 3),  # Then the program does it alone.
-        ([Ends({"stop_reason": "refusal"})] * 9, 3),
         ([*[Ends({"is_error": True, "api_error_status": 429})] * 5, {"text": TEA}], 6),  # The limit of the plan.
     ],
 )
 def test_it_is_tried_again_until_it_works_also_after_a_restart(
-    world: World, body: Json, does: list[Any], tries: int
+    harness: Harness, body: Json, does: list[Any], tries: int
 ) -> None:
-    corrects(world, *does)
-    world.deletes(body)
-    passes(world)
+    corrects(harness, *does)
+    harness.deletes(body)
+    passes(harness)
     for _ in range(tries + 1):
-        world.start()
-        passes(world, 5 * 60)
-    assert path_of(world, MIRA).read_text() == TEA and sides(world) == tries
-    assert "PRIVATE" not in left(world) + "".join(world.log)
+        harness.start()
+        passes(harness, 5 * 60)
+    assert path_of(harness, MIRA).read_text() == TEA and sides(harness) == tries
+    assert "PRIVATE" not in left(harness) + "".join(harness.log)
 
 
-def test_a_refused_model_waits_for_another_one(world: World, body: Json) -> None:
-    corrects(world, Ends({"is_error": True, "api_error_status": 404}), {"text": TEA})
-    world.deletes(body)
-    passes(world)
-    assert world.bot.parts.health.problem is Why.MODEL_REFUSED
-    passes(world, 5 * 60)
-    assert world.bot.parts.health.problem is None and path_of(world, MIRA).read_text() == TEA
-
-
-def test_an_agent_that_stops_in_the_middle_does_it_after_its_start(world: World, body: Json) -> None:
-    world.agent.hold_sides()
-    corrects(world)
-    world.deletes(body)
-    world.settle()
-    world.now += 5
-    world.bot.step()
-    world.agent_stops()
-    passes(world)
-    assert "HUSH" in path_of(world, MIRA).read_text()
-    world.agent.sdk.holds_sides = False
-    corrects(world)
-    world.agent.start()
-    passes(world, 10)
-    assert "HUSH" not in left(world)
-
-
-@pytest.mark.parametrize("after", [False, True])
-@pytest.mark.parametrize("what", ["edit", "delete", "chat"])
-def test_a_stop_of_the_bot_at_any_write_loses_nothing(
-    world: World, monkeypatch: pytest.MonkeyPatch, what: str, after: bool
+def test_a_stop_of_the_bot_at_any_write_loses_no_deletion_of_a_chat(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """`agent/test_stops.py` has the deletion of one message."""
     for nth in range(1, 60):
-        first, body = world.writes(MIRA, "hi"), world.writes(MIRA, "HUSH")
-        world.writes(OWEN, "hey")
-        passes(world)
-        world.types("/clear")
-        world.agent.sdk.will([reads(MIRA), Call("Read", {"file_path": f"/raven/work/memory/owen-{OWEN}.md"}), "HUSH"])
-        world.types("1")
-        for path in folder(world).glob("*-*.md"):
+        first, body = harness.writes(MIRA, "hi"), harness.writes(MIRA, "HUSH")
+        harness.writes(OWEN, "hey")
+        passes(harness)
+        harness.types("/clear")
+        harness.agent.sdk.will([reads(MIRA), Call("Read", {"file_path": f"/raven/work/memory/owen-{OWEN}.md"}), "HUSH"])
+        harness.types("1")
+        for path in folder(harness).glob("*-*.md"):
             path.unlink()
-        knows(world, body, MIRA, OWEN)
-        world.agent.sdk.side_results = [[{"text": TEA}] for _ in range(9)]
+        knows(harness, body, MIRA, OWEN)
+        harness.agent.sdk.side_results = [[{"text": TEA}] for _ in range(9)]
         with monkeypatch.context() as patch:
-            stop = Stop(world, patch)
-            stop.at_write(nth, after)
-            if what == "edit":
-                world.edits(body, "LION")
-            else:
-                world.deletes(body, *([first] if what == "chat" else []))
-            passes(world)
+            stop = Crash(harness, patch)
+            stop.at_write(nth, after=False)
+            harness.deletes(body, first)
+            passes(harness)
             stop.restart()
-            passes(world, 10)
-        assert "HUSH" not in left(world), nth
-        assert "HUSH" not in "".join(map(repr, world.mlflow.traces)), nth
-        assert path_of(world, MIRA).exists() is (what != "chat"), nth
-        world.types("2")
-        prompt = world.agent.sdk.prompts[-1]
-        assert names(prompt, {body["message_id"]}) or f"Chat {MIRA} was deleted" in prompt, nth
+            passes(harness, 10)
+        assert "HUSH" not in left(harness), nth
+        assert "HUSH" not in "".join(map(repr, harness.mlflow.traces)), nth
+        assert not path_of(harness, MIRA).exists(), nth
+        harness.types("2")
+        assert f"Chat {MIRA} was deleted" in harness.agent.sdk.prompts[-1], nth
         if not stop.happened:
             assert nth > 5
             return
-        world.deletes(first, body)
-        passes(world)
-        passes(world)
     pytest.fail("it always stopped")

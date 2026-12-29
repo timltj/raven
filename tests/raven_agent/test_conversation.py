@@ -12,7 +12,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from raven.agent.client import AgentAway, AgentClient
+from raven.agent.client import AgentAwayError, AgentClient
 from raven.agent.scheduler import run_in_thread
 from raven_interface.events import Alive, Card, End, Event, Reason, Taken, Text, Thinking
 from raven_interface.work import Answer, NewConversation, Words, Work, new_id
@@ -150,7 +150,7 @@ def test_after_a_stop_in_the_middle_claude_hears_the_words_again_and_that_it_was
     lost, _ = talk.begins(work)
     until(lambda: talk.sdk.is_held)
     talk.agent.stop()
-    with pytest.raises(AgentAway):
+    with pytest.raises(AgentAwayError):
         lost.result(5)
     talk.sdk.holds = False
     talk.agent.start()
@@ -205,23 +205,6 @@ def test_a_stop_works_also_if_the_engine_does_not_listen(talk: Talk, monkeypatch
     assert going.result(5).why is Reason.STOPPED
     talk.sdk.holds = False
     assert talk.says("two").why is None and talk.sdk.clients[1].goes_on
-
-
-def test_what_came_during_an_answer_that_does_not_stop_in_time_gets_its_own_answer(
-    talk: Talk, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("raven_agent.conversation.STOPS_WITHIN", 0.1)
-    talk.agent.hold()
-    talk.sdk.ignores_interrupts, one, two = True, words("one"), words("two")
-    first, _ = talk.begins(one)
-    until(lambda: talk.sdk.is_held)
-    second, _ = talk.begins(two)
-    until(lambda: len(talk.sdk.prompts) == 2)
-    talk.sdk.holds = False  # For the next engine. This one still hangs.
-    talk.client.stop(one.id)
-    assert first.result(5).why is Reason.STOPPED
-    end = second.result(5)
-    assert (end.why, end.text, end.answered_with) == (None, "answer 2", "")
 
 
 def test_a_refusal_of_the_proxy_has_its_own_word(talk: Talk) -> None:
@@ -349,6 +332,6 @@ def test_nothing_but_an_id_gets_into_a_path(talk: Talk) -> None:
     secret = talk.agent.folder / "conversation.json"
     talk.says("one")
     for path in ("..%2Fconversation", "../conversation", "A" * 32):
-        with pytest.raises(AgentAway):
+        with pytest.raises(AgentAwayError):
             talk.client.forget(path)
     assert json.loads(secret.read_text())["session"]

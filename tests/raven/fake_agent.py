@@ -14,20 +14,20 @@ from zoneinfo import ZoneInfo
 
 import httpx2
 
-from raven_agent.choices import Chosen
 from raven_agent.conversation import Conversation
-from raven_agent.files.attachments import Attachments
-from raven_agent.files.memory import MemoryFolder
 from raven_agent.jobs import Jobs
+from raven_agent.preferences import Preferences
 from raven_agent.server import make_app
 from raven_agent.settings import AgentSettings
-from raven_agent.side.correct import correct
-from raven_agent.side.draft import Cards
-from raven_agent.side.learn import learn
-from raven_agent.side.look import look_at
-from raven_agent.side.session import MOST_AT_ONCE, SideSessions
-from raven_agent.side.work import Handler, SideWork
+from raven_agent.side_sessions.correct import correct
+from raven_agent.side_sessions.draft import Cards
+from raven_agent.side_sessions.learn import learn
+from raven_agent.side_sessions.look import look_at
+from raven_agent.side_sessions.session import MOST_AT_ONCE, SideSessions
+from raven_agent.side_sessions.work import Handler, SideWork
 from raven_agent.skills import Skills
+from raven_agent.storage.attachments import Attachments
+from raven_agent.storage.memory import MemoryFolder
 from raven_interface.work import CardFor, Correct, Learn, LookAtStickers, Words, Work
 from tests.raven.fake_sdk import FakeSdk
 
@@ -72,7 +72,7 @@ class FakeAgent(httpx2.BaseTransport):
         self.chats = chats
         self.sdk = FakeSdk()
         self.is_on = False
-        self.on_part: Callable[[], object] = lambda: None  # Before each part of an answer leaves. See `AgentStop`.
+        self.on_part: Callable[[], object] = lambda: None  # Before each part of an answer leaves. See `AgentCrash`.
         self.calls: list[tuple[str, str]] = []
         self._streams: set[queue.Queue[Any]] = set()
         self._begun: set[queue.Queue[Any]] = set()
@@ -92,7 +92,7 @@ class FakeAgent(httpx2.BaseTransport):
     async def _start(self) -> None:
         self.sdk.go_on, self.sdk.sides_go_on = asyncio.Event(), asyncio.Event()
         zone = ZoneInfo("Australia/Perth")
-        chosen = Chosen(self.folder / "settings.json", self.sdk.models, Skills(self.folder / "work"))
+        chosen = Preferences(self.folder / "settings.json", self.sdk.models, Skills(self.folder / "work"))
         self.memory = memory = MemoryFolder(self.folder)
         self.conversation = Conversation(self.folder / "conversation.json", self.sdk, chosen, zone, memory)
         self.attachments = Attachments(self.folder / "files")

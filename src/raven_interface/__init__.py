@@ -5,7 +5,7 @@ that it wants from there comes as an event of a stream.
 
     work.py     what the bot asks for, and the paths
     events.py   what the agent gives back, one JSON object on each line
-    files.py    how an attachment gets to the agent
+    attachments.py    how an attachment gets to the agent
     sources.py  which messages a line of the memory comes from
     trace.py    what the bot needs for the trace of it
     tools.py    the names of the tools that both must know

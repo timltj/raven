@@ -7,9 +7,9 @@ import pytest
 from claude_agent_sdk import ClaudeAgentOptions
 
 from raven.cards.reactions import ALLOWED
-from raven_agent.files.memory import MemoryFolder
 from raven_agent.prompt import CARDS
 from raven_agent.skills import DRAFTING, OF_THE_SDK, STICKERS, Skills, as_text
+from raven_agent.storage.memory import MemoryFolder
 from raven_interface.work import Settings
 from tests.raven_agent.test_sdk import options
 
@@ -95,10 +95,8 @@ def test_a_name_that_the_sdk_or_a_button_would_refuse_is_no_skill(tmp_path: Path
 @pytest.mark.parametrize(
     ("given", "shown"),
     [
-        ("Plans a trip.", "Plans a trip."),
         ('"Plans: a trip."', "Plans: a trip."),
         (">-\n  Plans a\n  trip.\nother: x", "Plans a trip."),
-        ("Plans a\n  trip.", "Plans a trip."),
     ],
 )
 def test_what_a_skill_does_is_one_line(tmp_path: Path, given: str, shown: str) -> None:

@@ -14,15 +14,15 @@ from getpass import getpass
 from pathlib import Path
 from typing import Any, NoReturn
 
-from raven.chats.shared import NoTexts
+from raven.chats.owner_profile import NoTextsError
 from raven.cli import SETTINGS, CommandError, say
 from raven.core.clock import set_clock
-from raven.core.version import WrongVersion
-from raven.settings import Settings, WrongSettings, read_settings
+from raven.core.schema_version import WrongVersionError
+from raven.settings import Settings, WrongSettingsError, read_settings
 from raven_import import steps
+from raven_import.errors import RefusedError
 from raven_import.look import Screen, look
 from raven_import.reading import DirectSdk
-from raven_import.refused import Refused
 
 STEPS: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {
     "list": (steps.make_list, ("export", "password", "host", "settings")),
@@ -61,13 +61,13 @@ WITHOUT_SETTINGS = {
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         """The message quotes what was typed."""
-        raise Refused(f"I don't understand that. {self.format_usage().strip()}")
+        raise RefusedError(f"I don't understand that. {self.format_usage().strip()}")
 
 
 def main(args: Sequence[str] | None = None) -> None:
     try:
         print(_run(args))
-    except (Refused, CommandError, NoTexts, WrongSettings, WrongVersion) as why:
+    except (RefusedError, CommandError, NoTextsError, WrongSettingsError, WrongVersionError) as why:
         sys.exit(str(why))
     except KeyboardInterrupt:
         sys.exit("Stopped. You can do the same step again.")
@@ -110,7 +110,7 @@ def _ask(need: str) -> object:
     else:
         line = sys.stdin.readline()
     if not (answer := line.strip("\r\n")):
-        raise Refused(
+        raise RefusedError(
             "A line is missing on the input. The folder of the export comes first, and then what else is asked."
         )
     return kind(answer)

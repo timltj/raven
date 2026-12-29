@@ -27,8 +27,8 @@ from claude_agent_sdk import (
 )
 from mcp import Client
 
-from raven_agent.choices import models_from
-from raven_agent.files.attachments import Attachments
+from raven_agent.preferences import models_from
+from raven_agent.storage.attachments import Attachments
 from raven_agent.tools import Current, our_tools
 from raven_interface.tools import SERVER
 from raven_interface.work import ModelChoice, Settings

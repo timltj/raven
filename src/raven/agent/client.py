@@ -8,8 +8,8 @@ from typing import Any
 
 import httpx2
 
+from raven_interface.attachments import FileGiven, FileOpened
 from raven_interface.events import ALIVE_EVERY, EVENT, End, Event
-from raven_interface.files import FileGiven, FileOpened
 from raven_interface.work import HOST, PORT, Answer, Choices, Known, Memory, Settings, Took, Work
 
 ADDRESS = f"http://{HOST}:{PORT}"
@@ -19,7 +19,7 @@ CHOOSES_WITHIN = httpx2.Timeout(2, connect=1)  # The loop waits for these calls,
 GONE = 410
 
 
-class AgentAway(Exception):
+class AgentAwayError(Exception):
     """The agent can't be reached, or stopped in the middle. The same work can go to it again."""
 
 
@@ -44,9 +44,9 @@ class AgentClient:
                         return event
         except httpx2.HTTPError as error:
             self.has_failed = True
-            raise AgentAway(type(error).__name__) from None  # The text of an error can quote the work.
+            raise AgentAwayError(type(error).__name__) from None  # The text of an error can quote the work.
         self.has_failed = True
-        raise AgentAway("the stream has no end")
+        raise AgentAwayError("the stream has no end")
 
     def forget(self, work: str) -> None:
         """The end of this work is on the bot's disk."""
@@ -80,7 +80,7 @@ class AgentClient:
         """Ask it now. The loop waits for this too."""
         try:
             self._call("GET", "/settings", timeout=CHOOSES_WITHIN)
-        except AgentAway:
+        except AgentAwayError:
             return False
         return True
 
@@ -100,4 +100,4 @@ class AgentClient:
             return response if response.status_code == GONE else response.raise_for_status()
         except httpx2.HTTPError as error:
             self.has_failed = True
-            raise AgentAway(type(error).__name__) from None
+            raise AgentAwayError(type(error).__name__) from None

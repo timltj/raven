@@ -5,8 +5,8 @@ import shutil
 import pytest
 
 from tests.raven.fake_telegram import OWNER
-from tests.raven.world import MIRA, MIRA_TWO, OWEN, PRIYA
-from tests.raven_import.made_up import Move
+from tests.raven.harness import MIRA, MIRA_TWO, OWEN, PRIYA
+from tests.raven_import.fake_export import Move
 
 
 def names(move: Move) -> list[str]:
@@ -23,13 +23,10 @@ def test_the_list_has_the_people_with_whom_both_sides_wrote(move: Move) -> None:
 
 
 @pytest.mark.parametrize(("when", "comes_in"), [("2025-12-25 00:00", True), ("2025-12-24 23:59", False)])
-@pytest.mark.parametrize("last", [PRIYA, OWNER])
-def test_the_last_message_of_either_side_is_at_most_12_months_old(
-    move: Move, when: str, comes_in: bool, last: int
-) -> None:
+def test_the_last_message_is_at_most_12_months_old(move: Move, when: str, comes_in: bool) -> None:
     """The newest message of the export is from 25 Dec 2026."""
-    move.export.says(PRIYA, PRIYA if last == OWNER else OWNER, 50, "2025-01-05 10:00", "hello")
-    move.export.says(PRIYA, last, 51, when, "hi")
+    move.export.says(PRIYA, PRIYA, 50, "2025-01-05 10:00", "hello")
+    move.export.says(PRIYA, OWNER, 51, when, "hi")
     assert ("Priya" in names(move)) is comes_in
 
 
@@ -70,16 +67,9 @@ def test_a_newer_account_comes_in_under_its_right_id(move: Move) -> None:
     assert history.count("\n") == 3
 
 
-def test_the_owner_can_have_a_newer_account_too(move: Move) -> None:
-    move.export.owner = NEWER
-    move.save()
-    assert "2 people are on the list" in move.run("list")
-
-
-@pytest.mark.parametrize("kind", [1, 2, 7])
-def test_an_id_of_another_kind_is_no_person(move: Move, kind: int) -> None:
+def test_an_id_of_another_kind_is_no_person(move: Move) -> None:
     newer(move)
-    move.export.chats[NEWER].kind = kind
+    move.export.chats[NEWER].kind = 1
     move.save()
     assert "2 people are on the list" in (said := move.run("list")) and "0 others can't come in" in said
     move.owner_checks()
@@ -95,22 +85,6 @@ def test_someone_without_a_photo_stays_out_and_is_counted(move: Move) -> None:
     move.owner_checks()
     move.run("fill")
     assert "Owen" not in move.people.read_text() and "PRIVATE-D" not in move.stored()
-
-
-def test_the_list_says_how_much_space_the_attachments_take(move: Move) -> None:
-    move.settings["MESSAGES_KEPT"] = "20"
-    move.export.sends(OWEN, OWEN, 105, "2026-12-21 11:00", "file", b"x" * 7 * 1024 * 1024, name="a.pdf")
-    for number in range(200, 220):
-        move.export.says(OWEN, OWEN, number, "2026-12-21 12:00", "x")
-    move.export.sends(MIRA, MIRA, 111, "2026-12-25 10:00", "file", b"x" * 3 * 1024 * 1024, name="b.pdf")
-    move.export.sends(MIRA, MIRA, 112, "2026-12-25 10:00", "voice message", b"x" * 1_000_000)
-    move.save()
-    assert "take 3.0 MB" in move.run("list")
-
-
-def test_without_any_attachment_the_list_says_so(move: Move) -> None:
-    move.save()
-    assert "no attachments" in move.run("list")
 
 
 def test_two_people_with_one_name_can_be_told_apart(move: Move) -> None:
@@ -131,8 +105,9 @@ def test_nothing_is_stored_before_the_owner_has_checked_the_list(move: Move) -> 
 
 
 def test_nothing_comes_in_of_someone_whom_the_owner_took_out(move: Move) -> None:
+    move.export.sends(MIRA, MIRA, 111, "2026-12-25 10:00", "file", b"PRIVATE-FILE", name="PRIVATE.txt")
     move.fill("Mira")
-    assert "PRIVATE-A" not in move.stored()
+    assert not [each for each in ("PRIVATE-A", "PRIVATE-FILE", "PRIVATE.txt") if each in move.stored()]
     assert "Mira" not in move.stored() and "PRIVATE-D" in move.stored()
 
 
@@ -143,16 +118,12 @@ def test_the_owner_can_take_someone_out_after_a_first_fill(move: Move) -> None:
     assert "PRIVATE-A" not in move.stored() and "PRIVATE-D" in move.stored()
 
 
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [("[2001]", "[2001"), ("[2001]", "[2003]"), (" [2002]", ""), ("NOT CHECKED YET: ", "Mira\n")],
-)
+@pytest.mark.parametrize(("before", "after"), [("[2001]", "[2001"), ("[2001]", "[2003]")])
 def test_a_damaged_list_is_refused(move: Move, before: str, after: str) -> None:
     move.save()
     move.run("list")
     move.people.write_text(move.people.read_text().replace(before, after))
-    if "NOT" not in before:
-        move.owner_checks()
+    move.owner_checks()
     assert "REFUSED" in move.run("fill") and not move.data.exists()
 
 

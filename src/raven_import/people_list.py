@@ -10,10 +10,10 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from raven.core.clock import local
-from raven.core.files import write_whole
-from raven.core.scrub import scrub
-from raven_import.refused import Refused
-from raven_import.survey import Person
+from raven.core.redaction import redact
+from raven.core.storage import write_whole
+from raven_import.candidates import Person
+from raven_import.errors import RefusedError
 
 FOLDER = "raven-import"  # The import makes this folder and deletes it, also with a copy that an editor made in it.
 FILE = "people.txt"
@@ -37,14 +37,14 @@ NOBODY = "There is nobody on the list."
 def write_list(host: Path, people: Iterable[Person]) -> None:
     folder = host / FOLDER
     if folder.exists():
-        raise Refused(IS_THERE)
+        raise RefusedError(IS_THERE)
     lines = sorted((_line(each) for each in people), key=str.casefold)
     write_whole(folder / FILE, "".join(f"{line}\n" for line in [*HEAD, NOT_CHECKED, *lines]))
 
 
 def _line(person: Person) -> str:
     # A name can have signs that turn the rest of the line around, or that end it.
-    name = "".join(sign for sign in scrub(person.first_name) if sign.isprintable()).strip() or "(no name)"
+    name = "".join(sign for sign in redact(person.first_name) if sign.isprintable()).strip() or "(no name)"
     last = local(person.messages[-1].at)
     return f"{name}: {len(person.messages)} messages in 12 months, the last one on {last:%d %b %Y} [{person.id}]"
 
@@ -54,18 +54,18 @@ def read_list(host: Path, people: Iterable[int]) -> set[int]:
     try:
         lines = (host / FOLDER / FILE).read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
-        raise Refused(NO_LIST) from None
+        raise RefusedError(NO_LIST) from None
     except ValueError:  # An editor saved it as something else.
-        raise Refused(NOT_CLEAR.format(count="Some")) from None
+        raise RefusedError(NOT_CLEAR.format(count="Some")) from None
     if NOT_CHECKED in (line.strip() for line in lines):
-        raise Refused(UNCHECKED)
+        raise RefusedError(UNCHECKED)
     known = set(people)
     found = [LINE.fullmatch(line.strip()) for line in lines if line.strip() and line not in HEAD]
     numbers = {int(each[1]) for each in found if each}
     if wrong := sum(each is None for each in found) + len(numbers - known):
-        raise Refused(NOT_CLEAR.format(count=wrong))
+        raise RefusedError(NOT_CLEAR.format(count=wrong))
     if not numbers:
-        raise Refused(NOBODY)
+        raise RefusedError(NOBODY)
     return numbers
 
 

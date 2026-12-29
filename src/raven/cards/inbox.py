@@ -7,12 +7,12 @@ from itertools import groupby
 
 from raven.cards.cards import Cards
 from raven.cards.waiting import Waiting, waiting
-from raven.chats.chats import Chats
+from raven.chats.store import ChatStore
 from raven.core.clock import length
 from raven.core.events import Button
 from raven.telegram.bot_chat import MENU, BotChat
-from raven.telegram.pages import TO_HELP, arrows, one_page
-from raven.telegram.styled import Styled, bold, lines, paragraphs, title
+from raven.telegram.pagination import TO_HELP, arrows, one_page
+from raven.telegram.rich_text import RichText, bold, lines, paragraphs, title
 
 ROOM = 3000  # Telegram takes 4096, and the digest says more than this.
 WHO = lines(title("Who's waiting"), "Tap a name to get the card.")
@@ -21,7 +21,7 @@ NO_CARD = "There is no card for this chat now. If Claude still writes one, it co
 
 
 class Inbox:
-    def __init__(self, chats: Chats, cards: Cards, bot_chat: BotChat, clock: Callable[[], float]) -> None:
+    def __init__(self, chats: ChatStore, cards: Cards, bot_chat: BotChat, clock: Callable[[], float]) -> None:
         self._chats = chats
         self._cards = cards
         self._bot_chat = bot_chat
@@ -53,11 +53,11 @@ class Inbox:
         """How many chats wait."""
         return len(self._found())
 
-    def text(self) -> Styled:
+    def text(self) -> RichText:
         """Who waits and since when, or nothing. For the digest."""
         found = self._found()
         names = self._chats.names() if found else {}
-        text, left = Styled(), len(found)
+        text, left = RichText(), len(found)
         for urgent, group in groupby(found, key=lambda each: each[0].urgent):
             head = bold("Urgent" if urgent else "Needs a reply")
             for number, (each, chat) in enumerate(group):

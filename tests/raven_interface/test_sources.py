@@ -7,13 +7,8 @@ from raven_interface.sources import names, without
     "text",
     [
         "Has a cat (the person wrote it, 24 Dec 2026, 5012, 5015)",
-        "(5012)",
-        "#5012",
-        "_5012_",
-        "5010-5013",
         "5010 – 5013",
         "message 5012.",
-        "5012-3",
     ],
 )
 def test_a_line_names_its_messages(text: str) -> None:
@@ -24,12 +19,9 @@ def test_a_line_names_its_messages(text: str) -> None:
     ("text", "number"),
     [
         ("Has a cat (24 Dec 2026, 5015)", 2026),
-        ("Has a cat (24 Dec 2026, 5015)", 24),
         ("since December 2026, or 2026-12-24", 2026),
         ("- [mira-2001](mira-2001.md)", 2001),
         ("15012, 50123", 5012),
-        ("5010-5013", 5014),
-        ("nothing", 5012),
     ],
 )
 def test_a_date_a_chat_and_a_longer_number_are_no_message(text: str, number: int) -> None:

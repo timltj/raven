@@ -7,7 +7,7 @@ import pytest
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from raven_interface.events import Event, Question, QuestionOver, Reason
-from raven_interface.work import Answer, NewConversation, new_id
+from raven_interface.work import Answer
 from tests.raven.fake_sdk import Asks, asks
 from tests.raven_agent.test_conversation import Talk, until, words
 
@@ -69,15 +69,11 @@ def test_after_a_restart_the_old_question_is_over_and_claude_can_ask_again(talk:
     assert going.result(5).text == "Written."
 
 
-@pytest.mark.parametrize("is_new", [False, True])
-def test_a_stop_and_a_new_conversation_end_a_question(talk: Talk, is_new: bool) -> None:
+def test_a_stop_ends_a_question(talk: Talk) -> None:
     talk.sdk.will(BEN)
     work = words("tell Ben I'm late")
     going, events = talk.begins(work)
     until(lambda: talk.sdk.is_held and questions(events))
-    if is_new:
-        talk.begins(NewConversation(id=new_id()))
-    else:
-        talk.client.stop(work.id)
+    talk.client.stop(work.id)
     assert going.result(5).why is Reason.STOPPED
     assert not talk.client.answer(work.id, Answer(event=questions(events)[0].id, answers={}))

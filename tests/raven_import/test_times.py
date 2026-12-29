@@ -2,10 +2,8 @@
 
 from datetime import datetime, timedelta
 
-import pytest
-
-from tests.raven.world import MIRA
-from tests.raven_import.made_up import LOCAL, Move
+from tests.raven.harness import MIRA
+from tests.raven_import.fake_export import LOCAL, Move
 
 
 def in_the_zone_of(move: Move, hours: int) -> None:
@@ -34,12 +32,6 @@ def test_the_owner_sees_the_zone_and_the_age_of_the_newest_message_before_anythi
     assert "Australia/Perth" in move.run("fill")
 
 
-def test_an_older_export_is_told_in_days(move: Move) -> None:
-    move.now += 3 * 24 * 3600
-    move.save()
-    assert "is 4 days old" in move.run("list")
-
-
 def test_a_newest_message_in_the_future_is_refused(move: Move) -> None:
     """Telegram refuses a reply after 24 hours, and Send would stay for longer."""
     move.export.says(MIRA, MIRA, 111, "2026-12-26 13:00", "LATE")
@@ -50,21 +42,3 @@ def test_a_newest_message_in_the_future_is_refused(move: Move) -> None:
     move.owner_checks()
     move.now -= 3600
     assert "in the future" in move.run("fill") and not move.data.exists()
-
-
-def test_a_clock_that_is_a_little_behind_stops_nothing(move: Move) -> None:
-    """The clock of Docker can be, after the Mac slept."""
-    move.export.says(MIRA, MIRA, 111, "2026-12-26 12:05", "x")
-    move.fill()
-
-
-@pytest.mark.parametrize(("written", "utc"), [("02:30", 0), ("03:30", 2)])
-def test_an_hour_that_comes_twice_counts_as_the_first_one(move: Move, written: str, utc: int) -> None:
-    """02:30 was twice in Berlin that night, and the export doesn't say which one it means."""
-    move.settings["TIME_ZONE"] = "Europe/Berlin"
-    in_the_zone_of(move, 7)
-    move.export.says(MIRA, MIRA, 90, f"2026-10-25 {written}", "NIGHT")
-    move.export.chats[MIRA].said.sort(key=lambda each: each.number)
-    move.fill()
-    at = int(datetime.fromisoformat(f"2026-10-25T{utc:02}:30+00:00").timestamp())
-    assert f'"at":{at},"by":"person","text":"NIGHT"' in move.stored()

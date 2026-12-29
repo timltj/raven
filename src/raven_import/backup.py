@@ -25,11 +25,11 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from raven.agent.files import FilesState
+from raven.agent.attachments import FilesState
 from raven.cli import ROOT, CommandError, only_one_run
-from raven.core.files import StateFile, write_whole
-from raven.core.version import FILE, NOT_WHOLE, VERSION, WrongVersion, check_data, check_version
-from raven_import.refused import Refused
+from raven.core.schema_version import FILE, NOT_WHOLE, VERSION, WrongVersionError, check_data, check_version
+from raven.core.storage import StateFile, write_whole
+from raven_import.errors import RefusedError
 
 START = b"raven-backup 1 "
 SALT = re.compile(rb"[A-Za-z0-9_-]{22}==")
@@ -66,9 +66,9 @@ def work(step: str, typed: bytes, data: Path, agent: Path) -> bytes:
 
 def _save(password: bytes, host: bytes, data: Path, agent: Path) -> bytes:
     if len(password.decode(errors="replace")) < SHORTEST:
-        raise Refused(TOO_SHORT)
+        raise RefusedError(TOO_SHORT)
     if not (data / "app.json").exists():
-        raise Refused(NO_DATA)
+        raise RefusedError(NO_DATA)
     check_data(data)
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode="w:gz") as pack:
@@ -105,9 +105,9 @@ def _add_host_files(pack: tarfile.TarFile, host: bytes) -> None:
                     names.add(member.name)
                     pack.addfile(member.replace(name=f"{HOST}{member.name}"), given.extractfile(member))
     except tarfile.TarError, OSError:
-        raise Refused(NO_HOST) from None
+        raise RefusedError(NO_HOST) from None
     if ".env" not in names:
-        raise Refused(NO_HOST)
+        raise RefusedError(NO_HOST)
 
 
 def _key(password: bytes, salt: bytes) -> bytes:
@@ -118,14 +118,14 @@ def _open(password: bytes, file: bytes) -> tarfile.TarFile:
     """The whole file is checked here, before anything of it is used."""
     head, _, sealed = file.partition(b"\n")
     if not head.startswith(START):
-        raise Refused(NO_BACKUP)
+        raise RefusedError(NO_BACKUP)
     salt = head.removeprefix(START)
     try:
         if not SALT.fullmatch(salt):
             raise InvalidToken
         packed = Fernet(_key(password, salt)).decrypt(base64.urlsafe_b64encode(sealed))
     except InvalidToken:
-        raise Refused(NOT_OPEN) from None
+        raise RefusedError(NOT_OPEN) from None
     pack = tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz")  # noqa: SIM115 (it is only in the memory)
     check_version(_version(pack))
     return pack
@@ -188,7 +188,7 @@ def main() -> None:
     try:
         sys.stdout.buffer.write(work(sys.argv[1], sys.stdin.buffer.read(), ROOT / "data", ROOT / "agent"))
         sys.stdout.buffer.flush()
-    except (Refused, CommandError, WrongVersion) as why:
+    except (RefusedError, CommandError, WrongVersionError) as why:
         sys.exit(str(why))
     except OSError:
         sys.exit("I can't read or write a file. Is the disk full? Do the same step again.")

@@ -22,13 +22,13 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
-from raven_agent.choices import Chosen
-from raven_agent.files.disk import write_whole
-from raven_agent.files.memory import MemoryFolder
-from raven_agent.hearing import Hearing
+from raven_agent.event_stream import EventStream
 from raven_agent.jobs import Job
+from raven_agent.preferences import Preferences
 from raven_agent.prompt import as_prompt
 from raven_agent.sdk import Sdk
+from raven_agent.storage.disk import write_whole
+from raven_agent.storage.memory import MemoryFolder
 from raven_interface.events import Asked, Choice, End, Question, Reason, Thinking
 from raven_interface.tools import ASKS
 from raven_interface.trace import Trace
@@ -54,7 +54,7 @@ class Conversation:
         self,
         path: Path,
         sdk: Sdk,
-        chosen: Chosen,
+        chosen: Preferences,
         zone: ZoneInfo,
         memory: MemoryFolder,
         clock: Callable[[], float] = monotonic,
@@ -145,7 +145,7 @@ class Conversation:
 
     async def _answer(self, first: Job) -> None:
         """Answer these words, and all that the owner types meanwhile."""
-        self._first, self._stopped, hearing, began = first, False, Hearing(), self._clock()
+        self._first, self._stopped, hearing, began = first, False, EventStream(), self._clock()
         try:
             async with asyncio.timeout(None) as self._limit:
                 client = await self._connected()
@@ -165,7 +165,7 @@ class Conversation:
                         if hearing.turns == turns:
                             raise ConnectionError("the engine ended without a result")
                         if self._finish(hearing, began):
-                            hearing, began = Hearing(), self._clock()
+                            hearing, began = EventStream(), self._clock()
                 finally:
                     more.cancel()
                     await asyncio.gather(more, return_exceptions=True)
@@ -258,7 +258,7 @@ class Conversation:
 
     # --- the end ---
 
-    def _finish(self, hearing: Hearing, began: float) -> bool:
+    def _finish(self, hearing: EventStream, began: float) -> bool:
         """False if these turns were about nothing that the owner typed, such as the end of something in the background.
         Then what Claude said in them goes into the next answer."""
         done = [number for number in self._going if number in hearing.answers]
@@ -275,7 +275,7 @@ class Conversation:
             self._end_soon(0)  # It came at the same moment, and must not wait for the next answer.
         return True
 
-    def _tell_end(self, jobs: list[Job], hearing: Hearing, why: Reason | None, began: float) -> None:
+    def _tell_end(self, jobs: list[Job], hearing: EventStream, why: Reason | None, began: float) -> None:
         first, *others = jobs
         cost = self._its_cost(hearing.total_cost)
         for job in others:
@@ -296,7 +296,7 @@ class Conversation:
             )
         )
 
-    def _trace(self, jobs: list[Job], hearing: Hearing) -> Trace | None:
+    def _trace(self, jobs: list[Job], hearing: EventStream) -> Trace | None:
         asked = [
             as_prompt(job.work, self._zone, is_again=job.starts > 1) for job in jobs if isinstance(job.work, Words)
         ]
@@ -311,7 +311,7 @@ class Conversation:
         self._write(self._state.model_copy(update={"cost": total}))
         return total - before if total >= before else total
 
-    async def _give_up(self, first: Job, hearing: Hearing, began: float) -> None:
+    async def _give_up(self, first: Job, hearing: EventStream, began: float) -> None:
         """End the engine. The same words come again with a new one, but not for ever."""
         await self._disconnect()
         jobs = list(self._going.values()) or [first]
@@ -324,7 +324,7 @@ class Conversation:
             jobs = [job for job in jobs if job not in stopped]  # What the owner typed meanwhile still gets its answer.
             if not jobs:
                 return
-            hearing = Hearing()
+            hearing = EventStream()
         if not first.starts:  # It didn't even connect.
             first.begins()
         failed = [job for job in jobs if job.starts >= MOST_STARTS]

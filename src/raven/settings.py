@@ -2,7 +2,7 @@
 
 The bot itself has only a part of them, in a file of its own without the login of Claude: `./raven start` writes it. Nothing
 else reads these files, and no folder of the app imports this file: `app.py` and `cli.py` give each part the values
-that it needs. After a change of `SETTINGS`, write `.env.sample` and the table in `docs/setup.md` again: see
+that it needs. After a change of `SETTINGS`, write `.env.sample` and the table in `docs/getting-started.md` again: see
 `tests/raven/test_settings_table.py`.
 """
 
@@ -23,7 +23,7 @@ NAME = re.compile(
 )  # Only what looks like this is shown. A token has small letters or digits.
 
 
-class WrongSettings(Exception):
+class WrongSettingsError(Exception):
     """The app can't start. The text is safe to print: it never has a value, because that can be a misplaced token."""
 
 
@@ -284,19 +284,21 @@ def old_lines(path: Path) -> str:
 def _text_of(path: Path) -> str:
     try:
         if path.stat().st_mode & 0o077:
-            raise WrongSettings(f"Other accounts can open {path.name}. Type this: chmod 600 {path.name}")
+            raise WrongSettingsError(f"Other accounts can open {path.name}. Type this: chmod 600 {path.name}")
         return path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
-        raise WrongSettings(f"There is no {path.name}. Type this, and fill it in: cp .env.sample .env") from None
+        raise WrongSettingsError(f"There is no {path.name}. Type this, and fill it in: cp .env.sample .env") from None
     except OSError:
-        raise WrongSettings(f"I can't read {path.name}.") from None
+        raise WrongSettingsError(f"I can't read {path.name}.") from None
 
 
 def settings_from(text: str, for_bot: bool = False) -> Settings:
     """The settings in the text of the file, or one error with all that is wrong."""
     given, wrong = _given(text)
     if for_bot and any(PREFIX + short in given for short in OF_CLAUDE):
-        raise WrongSettings("The bot got the login of Claude, and only the proxy may have it. Type this: ./raven start")
+        raise WrongSettingsError(
+            "The bot got the login of Claude, and only the proxy may have it. Type this: ./raven start"
+        )
     values: dict[str, Any] = {}
     in_place = {each.instead_of: each for each in SETTINGS if each.instead_of}
     for each in SETTINGS:
@@ -314,7 +316,7 @@ def settings_from(text: str, for_bot: bool = False) -> Settings:
         except ValueError:
             wrong.append(f"{each.name} must be {each.values.allowed}.")
     if wrong:
-        raise WrongSettings("\n".join(["Correct this in .env:", *(f"- {each}" for each in wrong)]))
+        raise WrongSettingsError("\n".join(["Correct this in .env:", *(f"- {each}" for each in wrong)]))
     return Settings(
         telegram_token=values["TELEGRAM_TOKEN"],
         claude_token=values["CLAUDE_TOKEN"] or "",

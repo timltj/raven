@@ -3,14 +3,14 @@ not at each try. Only the loop may write to the log, so the thread that sends th
 
 from typing import Protocol
 
-from raven.agent.traces.forgotten import Forgotten
+from raven.agent.traces.deletion import Deletion
 from raven.agent.traces.trace import Feedback, Refused, Trace
 from raven.core import events as E
 from raven.core.log import Log
 
 
 class Mlflow(Protocol):
-    """Where the traces go: `ToMlflow`, or a made-up one in the tests."""
+    """Where the traces go: `MlflowExporter`, or a made-up one in the tests."""
 
     def __call__(self, new: Trace | Feedback | Refused) -> object:
         """Keep it. It never waits, and never fails."""
@@ -22,12 +22,12 @@ class Mlflow(Protocol):
     def is_away(self) -> bool:
         """If the last try to reach it failed. It never waits."""
 
-    def obey(self, forgotten: Forgotten) -> object:
+    def obey(self, forgotten: Deletion) -> object:
         """From now on, delete what is noted there, before any new trace is kept."""
 
 
 class TraceLog:
-    def __init__(self, forgotten: Forgotten, mlflow: Mlflow | None, log: Log) -> None:
+    def __init__(self, forgotten: Deletion, mlflow: Mlflow | None, log: Log) -> None:
         self._forgotten = forgotten
         self._mlflow = mlflow
         self._log = log

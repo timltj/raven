@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from tests.raven.fake_telegram import OWNER
-from tests.raven.world import MIRA, OWEN, PROFILES
-from tests.raven_import.made_up import Move
+from tests.raven.harness import MIRA, OWEN, PROFILES
+from tests.raven_import.fake_export import Move
 
 
 @pytest.fixture

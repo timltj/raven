@@ -9,7 +9,7 @@ from collections.abc import Callable
 from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.log import Log
-from raven.telegram.api import Telegram, TelegramError, TelegramRejected
+from raven.telegram.api import Telegram, TelegramError, TelegramRejectedError
 from raven.telegram.menu import RETRY, TOO_MANY_CALLS
 
 # Telegram takes 512 characters.
@@ -40,7 +40,7 @@ class Description:
                 self._telegram.call("setMyDescription", description=text)
         except TelegramError as error:
             self._log.event(E.DESCRIPTION_NOT_SET)
-            if not isinstance(error, TelegramRejected) or error.code == TOO_MANY_CALLS:
+            if not isinstance(error, TelegramRejectedError) or error.code == TOO_MANY_CALLS:
                 self._next_try = self._clock() + RETRY
                 return
         self._done = text

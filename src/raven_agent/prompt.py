@@ -6,7 +6,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from raven_agent.settings import AgentSettings
-from raven_interface.files import OWN
+from raven_interface.attachments import OWN
 from raven_interface.work import OnCard, Words
 
 AGAIN = (

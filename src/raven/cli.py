@@ -11,13 +11,13 @@ from pathlib import Path
 
 from raven.agent.client import AgentClient
 from raven.agent.history import FOLDER
-from raven.agent.traces.to_mlflow import ToMlflow
+from raven.agent.traces.mlflow_exporter import MlflowExporter
 from raven.app import Bot
-from raven.chats.shared import NoTexts, read_me
+from raven.chats.owner_profile import NoTextsError, read_me
 from raven.core import events as E
-from raven.core.version import WrongVersion, check_data, mark_data
-from raven.settings import Settings, WrongSettings, old_lines, read_settings
-from raven.telegram.api import TelegramClient, TelegramError, TelegramRejected
+from raven.core.schema_version import WrongVersionError, check_data, mark_data
+from raven.settings import Settings, WrongSettingsError, old_lines, read_settings
+from raven.telegram.api import TelegramClient, TelegramError, TelegramRejectedError
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / ".env"
@@ -50,7 +50,7 @@ def main() -> None:
         with only_one_run(data):
             mark_data(data)
             run(settings, data)
-    except (CommandError, NoTexts, WrongSettings, WrongVersion) as error:
+    except (CommandError, NoTextsError, WrongSettingsError, WrongVersionError) as error:
         sys.exit(str(error))
 
 
@@ -70,7 +70,7 @@ def run(settings: Settings, data: Path) -> None:
         clock=time.time,
         write=say,
         say=say,
-        mlflow=ToMlflow() if settings.traces else None,
+        mlflow=MlflowExporter() if settings.traces else None,
     )
     failing = None  # The event of the last step, so that one long failure is one line.
     try:
@@ -84,7 +84,7 @@ def run(settings: Settings, data: Path) -> None:
                     bot.log.event(E.TELEGRAM_WORKS)
                 failing = None
             except (TelegramError, OSError) as error:
-                if isinstance(error, TelegramRejected) and error.code in (401, 404):
+                if isinstance(error, TelegramRejectedError) and error.code in (401, 404):
                     bot.log.event(E.BOT_TOKEN_REFUSED)
                     raise CommandError("Telegram does not accept the bot token. Store it again.") from None
                 event = E.TELEGRAM_FAILS if isinstance(error, TelegramError) else E.WRITE_FAILED

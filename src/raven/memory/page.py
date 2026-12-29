@@ -12,13 +12,13 @@ from hashlib import blake2b
 
 from raven.agent.client import AgentClient
 from raven.agent.scheduler import NextRun
-from raven.chats.chats import Chats
+from raven.chats.store import ChatStore
 from raven.core.events import Button
 from raven.memory.notes import as_notes
 from raven.telegram.bot_chat import MENU, BotChat
 from raven.telegram.links import break_links
-from raven.telegram.pages import MOST, TO_HELP, arrows, one_page, pages
-from raven.telegram.styled import Styled, lines, paragraphs, plain, title
+from raven.telegram.pagination import MOST, TO_HELP, arrows, one_page, pages
+from raven.telegram.rich_text import RichText, lines, paragraphs, plain, title
 from raven_interface.work import FACTS, INDEX, VOICE, Memory, MemoryFile
 
 LOOK = -2  # In place of the id of a chat, for the scheduler.
@@ -40,7 +40,7 @@ class Page:
 class MemoryPage:
     """A `Source` of runs. Each one asks the agent for the memory, for one page."""
 
-    def __init__(self, client: AgentClient, chats: Chats, bot_chat: BotChat, clock: Callable[[], float]) -> None:
+    def __init__(self, client: AgentClient, chats: ChatStore, bot_chat: BotChat, clock: Callable[[], float]) -> None:
         self._client = client
         self._chats = chats
         self._bot_chat = bot_chat
@@ -90,7 +90,7 @@ class MemoryPage:
 
     # --- the pages ---
 
-    def _put(self, page: Page, text: Styled, rows: list[list[tuple[str, str]]]) -> None:
+    def _put(self, page: Page, text: RichText, rows: list[list[tuple[str, str]]]) -> None:
         self._open = None
         self._bot_chat.put(MENU, text, rows, message=page.message)
 

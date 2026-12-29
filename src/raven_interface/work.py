@@ -10,7 +10,7 @@
                                if the agent took it: see `Took`. A memory that is there already stays as it is
     GET    /memory             the `Memory` as it is now, or 404 if there is none yet
 
-    Attachments have paths of their own: `files.py`.
+    Attachments have paths of their own: `attachments.py`.
 
 **The bot stores each `Work` with its id before it sends it, and sends the same one again until it has the `End`.** For an
 id that the agent knows, it starts nothing: the stream begins from its first event again. So a stop of either one loses
@@ -113,7 +113,7 @@ class Learn(Sent):
 
 class LookAtStickers(Sent):
     """A side session says what is on these. The bot gave their pictures before, as attachments of `STICKERS` in
-    `files.py`, and takes them away after the end. `End.shows` has the answer."""
+    `attachments.py`, and takes them away after the end. `End.shows` has the answer."""
 
     kind: Literal["look_at_stickers"] = "look_at_stickers"
     id: WorkId

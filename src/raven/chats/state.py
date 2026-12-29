@@ -5,12 +5,12 @@ from typing import Any
 from pydantic import field_validator
 
 from raven.core.events import By, FileKind, NoSend, Shows
-from raven.core.files import Record
+from raven.core.storage import Record
 
 
 class File(Record):
     """An attachment, as Telegram describes it. Its content is only at Telegram, or on the disk if the import brought it
-    in. See `files.py` and `imported.py`."""
+    in. See `attachments.py` and `imported_attachments.py`."""
 
     id: str  # To download it. Only this bot can use it. Empty if the export didn't have it.
     same: str  # Telegram's name for the content. The same one can have several ids. Empty in one from the import.
@@ -52,7 +52,7 @@ class Card(Record):
     """The one card of this chat in the owner's bot chat."""
 
     shows: Shows
-    version: str  # The messages that it is about. See `Chats.version`.
+    version: str  # The messages that it is about. See `ChatStore.version`.
     run: str  # The id of the run that made it, for the log.
     bubbles: list[str] = []  # The draft: each one is a message.
     sticker: Sticker | None = None  # The last message of the draft.
@@ -73,7 +73,7 @@ class Card(Record):
     beside: list[int] = []  # Messages of the bot chat that go with it, such as what the owner typed for it.
     replaces: list[int] = []  # Messages that go once this card is shown.
     as_of: int = (
-        0  # The number of the run that made it, for the trace of one that gets it. See `agent/traces/forgotten.py`.
+        0  # The number of the run that made it, for the trace of one that gets it. See `agent/traces/deletion.py`.
     )
     since: int | None = None  # It shows the messages of the person after this one. None in a card of an older app.
     asks_change: list[int] = []  # The ones of `beside` that ask what to change in the draft.

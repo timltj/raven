@@ -1,3 +1,3 @@
-from tests.raven.agent.conftest import world
+from tests.raven.agent.conftest import harness
 
-__all__ = ["world"]
+__all__ = ["harness"]

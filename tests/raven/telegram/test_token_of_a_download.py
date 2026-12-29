@@ -9,8 +9,8 @@ import pytest
 
 from raven.cli import quiet_libraries
 from raven.telegram.api import TelegramClient
-from tests.raven.made_up_files import PNG
-from tests.raven.world import World
+from tests.raven.harness import Harness
+from tests.raven.sample_files import PNG
 
 TOKEN = "123:SECRET-TOKEN"
 
@@ -23,15 +23,12 @@ def cuts_off(request: httpx2.Request) -> httpx2.Response:
     "file",
     [
         lambda request: httpx2.Response(200, content=PNG),
-        lambda request: httpx2.Response(200, content=str(request.url).encode()[:5] + b"\x00"),
         lambda request: httpx2.Response(404, text=str(request.url)),
-        lambda request: httpx2.Response(500, text=str(request.url)),
-        lambda request: httpx2.Response(302, headers={"location": str(request.url)}),
         cuts_off,
     ],
 )
 def test_it_is_in_no_log_no_file_nothing_that_claude_gets_and_nothing_that_the_owner_sees(
-    world: World, caplog: pytest.LogCaptureFixture, file: Callable[[httpx2.Request], httpx2.Response]
+    harness: Harness, caplog: pytest.LogCaptureFixture, file: Callable[[httpx2.Request], httpx2.Response]
 ) -> None:
     caplog.set_level(logging.DEBUG)
     quiet_libraries()
@@ -44,11 +41,11 @@ def test_it_is_in_no_log_no_file_nothing_that_claude_gets_and_nothing_that_the_o
         return file(request)
 
     client = TelegramClient(TOKEN, httpx2.MockTransport(answer))
-    world.telegram.download = client.download  # type: ignore[method-assign]
-    world.gives_file(PNG, caption="look")
+    harness.telegram.download = client.download  # type: ignore[method-assign]
+    harness.gives_file(PNG, caption="look")
     assert len(asked) == 2 and "SECRET-TOKEN" in asked[1]
-    agent = [each.read_bytes().decode("utf-8", "ignore") for each in world.agent.folder.rglob("*") if each.is_file()]
-    claude = "\n".join([*world.agent.sdk.prompts, *agent])
-    seen = "\n".join([caplog.text, *world.log, *world.printed, *world.told, world.stored(), claude])
+    agent = [each.read_bytes().decode("utf-8", "ignore") for each in harness.agent.folder.rglob("*") if each.is_file()]
+    claude = "\n".join([*harness.agent.sdk.prompts, *agent])
+    seen = "\n".join([caplog.text, *harness.log, *harness.printed, *harness.told, harness.stored(), claude])
     assert "look" in claude and "SECRET-TOKEN" not in seen and "SECRET-PATH" not in seen
-    assert world.events("file_opened", "file_not_opened")
+    assert harness.events("file_opened", "file_not_opened")

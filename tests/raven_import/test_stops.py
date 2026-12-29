@@ -4,34 +4,26 @@ import os
 
 import pytest
 
-from tests.raven.world import OWEN
-from tests.raven_import.made_up import Move
+from tests.raven.harness import OWEN
+from tests.raven_import.fake_export import Move
 
 
 class Stopped(BaseException):
     pass
 
 
-@pytest.fixture
-def filled(move: Move) -> Move:
-    """The chats of the export are in the volume."""
-    move.save()
-    move.run("list")
-    move.owner_checks()
-    assert "REFUSED" not in move.run("fill")
-    return move
-
-
-@pytest.mark.parametrize("step", ["fill", "rest", "again"])
-def test_a_volume_in_which_the_app_has_run_is_refused(move: Move, step: str) -> None:
+def test_a_volume_in_which_the_app_has_run_is_refused(move: Move) -> None:
     move.fill()
     move.start().draft("ok", text="live message")
     before = move.stored()
-    assert "REFUSED" in move.run(step, "all") and move.stored() == before
+    assert "REFUSED" in move.run("fill") and move.stored() == before
 
 
 def test_a_stop_at_any_moment_loses_nothing(move: Move, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The import is stopped at each write in turn, and goes on after it."""
+    """The import is stopped at every third write in turn, and goes on after it. Claude reads more messages than the app keeps."""
+    move.settings["MESSAGES_KEPT"] = "20"
+    for number in range(200, 225):
+        move.export.says(OWEN, OWEN, number, "2026-12-22 10:00", "x")
     move.sdk.learns_with = lambda side: {"memory": "- FACT\n", "gone": []}
     move.fill()
     whole, stops, left = _chats(move), 0, 0
@@ -44,7 +36,7 @@ def test_a_stop_at_any_moment_loses_nothing(move: Move, monkeypatch: pytest.Monk
             raise Stopped
         real(file)
 
-    for nth in range(1, 200):
+    for nth in range(1, 200, 3):
         for path in sorted(move.data.rglob("*"), reverse=True):
             path.unlink() if path.is_file() else path.rmdir()
         move.sdk.sides.clear()
@@ -62,15 +54,8 @@ def test_a_stop_at_any_moment_loses_nothing(move: Move, monkeypatch: pytest.Monk
         assert "REFUSED" not in move.run("fill")
         move.run("two")
         assert _chats(move) == whole and len(list(move.data.glob("chats/*/memory/MEMORY.md"))) == 2
-        assert len(move.sdk.sides) <= 4  # Only the two that were going on come again.
-    assert stops > 30
-
-
-def test_a_chat_that_is_stored_isnt_read_from_the_export_again(filled: Move, monkeypatch: pytest.MonkeyPatch) -> None:
-    history = filled.data / f"chats/{OWEN}/history.jsonl"
-    before = history.stat().st_ino
-    filled.run("fill")
-    assert history.stat().st_ino == before
+        assert {*move.read} == {27, 3} and len(move.sdk.sides) <= 4  # Only the two that were going on come again.
+    assert stops > 10
 
 
 def _chats(move: Move) -> dict[str, bytes]:

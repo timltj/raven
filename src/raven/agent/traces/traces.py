@@ -1,6 +1,6 @@
 """The traces of what the agent does. The bot writes them: the agent has a shell, and so must not reach MLflow.
 
-When a message is edited or deleted, all traces that can have its words are deleted (`agent/traces/forgotten.py`). An answer can say
+When a message is edited or deleted, all traces that can have its words are deleted (`agent/traces/deletion.py`). An answer can say
 again what the conversation read days ago. So each of its traces names all chats that it has read since `/clear`, and this
 works out which ones they are. After the deletion, the conversation goes on and leaves traces, and a new one can have the old
 words again.
@@ -10,12 +10,12 @@ import re
 from collections import deque
 from collections.abc import Callable, Collection, Iterable
 
-from raven.agent.traces.forgotten import Forgotten
+from raven.agent.traces.deletion import Deletion
 from raven.agent.traces.trace import ALL, Step, Trace
 from raven.agent.traces.trace_log import Mlflow
 from raven.core.events import Kind
+from raven_interface.attachments import ATTACHMENTS, CHOSEN, OWN
 from raven_interface.events import End
-from raven_interface.files import ATTACHMENTS, CHOSEN, OWN
 from raven_interface.tools import GET_FILE, GREP, READ, READS_NO_CHAT
 from raven_interface.trace import CHATS, CLAUDE
 from raven_interface.trace import Trace as Heard
@@ -26,7 +26,7 @@ OF_NO_CHAT = (f"{CHATS}/index.json", f"{CHATS}/stickers.jsonl")
 
 
 class Traces:
-    def __init__(self, mlflow: Mlflow | None, forgotten: Forgotten, code_of: Callable[[int], str]) -> None:
+    def __init__(self, mlflow: Mlflow | None, forgotten: Deletion, code_of: Callable[[int], str]) -> None:
         """Without `mlflow`, nothing here does anything."""
         self._mlflow = mlflow
         self._forgotten = forgotten

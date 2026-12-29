@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
-from raven_agent.files.disk import write_whole
+from raven_agent.storage.disk import write_whole
 from raven_interface.events import (
     ALIVE_EVERY,
     Alive,

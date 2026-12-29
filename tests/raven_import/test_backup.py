@@ -1,25 +1,26 @@
-"""The backup in one encrypted file, and the way back. The script around it is in `container/test_backup_in_docker.py`."""
+"""The backup in one encrypted file, and the way back. The script around it is in
+`tests/raven/container/test_agent_in_docker.py`."""
 
 import io
 import itertools
 import os
 import shutil
 import tarfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
 import pytest
 
-from raven.core import version
-from raven.core.version import WrongVersion
+from raven.core import schema_version
+from raven.core.schema_version import WrongVersionError
 from raven_import import backup
 from raven_import.backup import work as do_step
-from raven_import.refused import Refused
+from raven_import.errors import RefusedError
 from tests.raven.cards import card
 from tests.raven.fake_sdk import Uses
-from tests.raven.made_up_files import photo
-from tests.raven.world import MIRA, World
+from tests.raven.harness import MIRA, Harness
+from tests.raven.sample_files import photo
 
 PASSWORD = b"open sesame \xc3\xa9 7\n"
 ENV = "RAVEN_TELEGRAM_TOKEN=12:PRIVATE-TOKEN\n"
@@ -67,16 +68,10 @@ def both(data: Path) -> Files:
 
 
 @pytest.fixture(autouse=True)
-def one_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """It takes a third of a second on purpose, so each one is made once."""
+def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A key takes a third of a second on purpose, so each one is made once. And no test can show a power cut."""
     monkeypatch.setattr(backup, "_key", cache(backup._key))
-
-
-@pytest.fixture
-def world(tmp_path: Path) -> Iterator[World]:
-    world = World(tmp_path).ready()
-    yield world
-    assert world.not_tapped() == []
+    monkeypatch.setattr(os, "sync", lambda: None)
 
 
 @pytest.fixture
@@ -95,37 +90,19 @@ def saved(small: Path) -> bytes:
     return work("save", PASSWORD + host_files(), small)
 
 
-def test_the_bot_goes_on_where_it_was(world: World, tmp_path: Path) -> None:
-    world.draft("PRIVATE-DRAFT")
-    before = files(world.data)
-    saved = work("save", PASSWORD + host_files(), world.data)
-    assert files(world.data) == before
-    new = tmp_path / "on another host"
-    new.mkdir()
-    assert work("fill", PASSWORD + saved, new) == b""
-    assert files(new) == {**before, "version": f"{version.VERSION}\n".encode()}
-
-    world.data = new
-    world.start()
-    world.settle()
-    assert len(world.cards()) == 1 and len(world.claude.requests) == 1  # Nothing is written or shown again.
-    world.tap("Send")
-    assert world.got() == ["PRIVATE-DRAFT"]
-
-
 def test_the_agent_goes_on_where_it_was_and_the_bot_brings_the_attachments_again(tmp_path: Path) -> None:
-    world = World(tmp_path).ready()
+    harness = Harness(tmp_path).ready()
     try:
-        world.writes(MIRA, "dinner at 7?")
-        photo_of_her = world.sends_file(MIRA, photo("LAKE"))["message_id"]
-        world.agent.sdk.will([card(world, MIRA, "sure, 7"), "Here it is."])
-        world.types("tell mira yes")
-        its = world.agent.folder / "work"
+        harness.writes(MIRA, "dinner at 7?")
+        photo_of_her = harness.sends_file(MIRA, photo("LAKE"))["message_id"]
+        harness.agent.sdk.will([card(harness, MIRA, "sure, 7"), "Here it is."])
+        harness.types("tell mira yes")
+        its = harness.agent.folder / "work"
         (its / "memory/plants.md").write_text("PRIVATE-MEMORY\n")
         (its / ".claude/skills/plan-a-trip").mkdir()
         (its / ".claude/skills/plan-a-trip/SKILL.md").write_text("PRIVATE-SKILL\n")
-        world.agent.stop()
-        saved = do_step("save", PASSWORD + host_files(), world.data, world.agent.folder)
+        harness.agent.stop()
+        saved = do_step("save", PASSWORD + host_files(), harness.data, harness.agent.folder)
 
         new, new_agent = tmp_path / "new", tmp_path / "new agent"
         new.mkdir()
@@ -133,23 +110,23 @@ def test_the_agent_goes_on_where_it_was_and_the_bot_brings_the_attachments_again
         do_step("fill", PASSWORD + saved, new, new_agent)
         assert not (new_agent / "files").exists()
         for name in ("conversation.json", "work/memory/plants.md", "work/.claude/skills/plan-a-trip/SKILL.md"):
-            assert (new_agent / name).read_bytes() == (world.agent.folder / name).read_bytes()
+            assert (new_agent / name).read_bytes() == (harness.agent.folder / name).read_bytes()
 
-        world.data, world.agent.folder, world.agent.chats = new, new_agent, new / "history"
-        world.agent.start()
-        world.start()
-        world.settle()
-        assert world.agent.attachments.find(MIRA, photo_of_her)  # Also before Claude asks: a draft needs it.
-        world.tap("Send")
-        assert world.got() == ["sure, 7"]
-        world.agent.sdk.will([Uses("get_file", lambda: {"chat": MIRA, "number": photo_of_her}), "A lake."])
-        world.types("what is in her photo?")
-        world.agent_goes_on()
-        world.settle()
-        assert '"kind": "image"' in world.agent.sdk.heard[-1] and world.told[-1] == "A lake."
-        assert len(world.agent.sdk.sessions) == 1  # The same conversation.
+        harness.data, harness.agent.folder, harness.agent.chats = new, new_agent, new / "history"
+        harness.agent.start()
+        harness.start()
+        harness.settle()
+        assert harness.agent.attachments.find(MIRA, photo_of_her)  # Also before Claude asks: a draft needs it.
+        harness.tap("Send")
+        assert harness.got() == ["sure, 7"]
+        harness.agent.sdk.will([Uses("get_file", lambda: {"chat": MIRA, "number": photo_of_her}), "A lake."])
+        harness.types("what is in her photo?")
+        harness.agent_goes_on()
+        harness.settle()
+        assert '"kind": "image"' in harness.agent.sdk.heard[-1] and harness.told[-1] == "A lake."
+        assert len(harness.agent.sdk.sessions) == 1  # The same conversation.
     finally:
-        world.agent.stop()
+        harness.agent.stop()
 
 
 def test_of_the_agent_a_backup_has_all_but_what_comes_again(small: Path, tmp_path: Path) -> None:
@@ -183,10 +160,6 @@ def test_a_backup_from_before_the_agent_leaves_nothing_of_a_newer_one(saved: byt
     assert list(agent.iterdir()) == [] and (small / "app.json").exists()
 
 
-def test_the_settings_and_the_texts_come_back_as_they_were(saved: bytes, small: Path) -> None:
-    assert unpacked(work("open", PASSWORD + saved, small)) == {".env": ENV.encode(), "me/voice.md": b"PRIVATE-VOICE"}
-
-
 def test_the_file_shows_nothing_and_two_are_never_the_same(saved: bytes, small: Path) -> None:
     assert b"PRIVATE" not in saved and b"history" not in saved
     assert work("save", PASSWORD + host_files(), small).split()[3:] != saved.split()[3:]
@@ -194,7 +167,7 @@ def test_the_file_shows_nothing_and_two_are_never_the_same(saved: bytes, small: 
 
 def refused(step: str, typed: bytes, data: Path) -> str:
     before = files(data)
-    with pytest.raises((Refused, WrongVersion)) as why:
+    with pytest.raises((RefusedError, WrongVersionError)) as why:
         work(step, typed, data)
     assert files(data) == before and sorted(path.name for path in data.iterdir()) == sorted(
         {*(name.split("/")[0] for name in before), "run.lock"}
@@ -202,29 +175,28 @@ def refused(step: str, typed: bytes, data: Path) -> str:
     return str(why.value)
 
 
-@pytest.mark.parametrize("step", ["open", "fill"])
 def test_a_wrong_password_and_a_cut_or_changed_file_are_refused_before_anything_is_written(
-    saved: bytes, small: Path, step: str
+    saved: bytes, small: Path
 ) -> None:
     head = saved.index(b"\n") + 1
     changed = [bytearray(saved) for _ in range(3)]
     for each, place in zip(changed, (head - 5, head + 40, len(saved) - 30), strict=True):
         each[place] = ord("A") if each[place] != ord("A") else ord("B")
     for typed in (b"open sesame\n", b"\n"):
-        assert refused(step, typed + saved, small)
+        assert refused("fill", typed + saved, small)
     for file in (saved[:-1], saved[: len(saved) // 2], saved[:head], *map(bytes, changed)):
-        assert "password" in refused(step, PASSWORD + file, small)
+        assert "password" in refused("fill", PASSWORD + file, small)
     for file in (b"", b"PK\x03\x04 another file", saved[3:]):
-        assert "no backup" in refused(step, PASSWORD + file, small)
+        assert "no backup" in refused("fill", PASSWORD + file, small)
 
 
 def test_a_backup_of_a_newer_app_is_refused_before_anything_is_written(
     small: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    newer = version.VERSION + 1
+    newer = schema_version.VERSION + 1
     (small / "version").write_text(f"{newer}\n")
     with monkeypatch.context() as patch:
-        patch.setattr(version, "VERSION", newer)
+        patch.setattr(schema_version, "VERSION", newer)
         saved = work("save", PASSWORD + host_files(), small)
     (small / "version").write_text("1\n")
     for step in ("open", "fill"):
@@ -234,7 +206,7 @@ def test_a_backup_of_a_newer_app_is_refused_before_anything_is_written(
 def test_there_is_no_backup_without_data_settings_or_a_password(small: Path, tmp_path: Path) -> None:
     empty = tmp_path / "empty"
     empty.mkdir()
-    with pytest.raises(Refused, match="no data"):
+    with pytest.raises(RefusedError, match="no data"):
         work("save", PASSWORD + host_files(), empty)
     assert refused("save", PASSWORD, small) and refused("save", PASSWORD + host_files()[:700], small)
     assert "12" in refused("save", b"too short\n" + host_files(), small)

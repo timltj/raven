@@ -11,7 +11,7 @@ from tests.raven.container.test_start_script import Host
 
 SITES = "page.test, *.page.test"
 # Public addresses that belong to nobody, because the proxy refuses a private one. Two tests at once need two of them, so
-# each start of the agent takes a free one: see `alone.py`.
+# each start of the agent takes a free one: see `locks.py`.
 FOR_THE_PROXY = "203.0.113.0/24"
 FOR_THE_AGENT = tuple(f"198.51.100.{start}/27" for start in range(0, 256, 32))
 SERVICES = """

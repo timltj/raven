@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from raven.core.clock import Night
 from raven.core.events import Button
 from raven.telegram.bot_chat import MENU, BotChat, Buttons
-from raven.telegram.pages import TO_HELP
-from raven.telegram.styled import Styled, bold, lines, paragraphs, title
+from raven.telegram.pagination import TO_HELP
+from raven.telegram.rich_text import RichText, bold, lines, paragraphs, title
 
 HELP = Button.HELP.value
 WAITING = ("Who's waiting", f"{Button.INBOX}:0")
@@ -39,7 +39,7 @@ class Chosen:
 @dataclass(frozen=True)
 class Topic:
     name: str
-    text: Callable[[Chosen], Styled]  # Without the title.
+    text: Callable[[Chosen], RichText]  # Without the title.
     opens: tuple[str, str] | None = None  # The button to the page that it is about.
 
 
@@ -47,7 +47,7 @@ def _is_off(what: str) -> str:
     return f"{what} is off. You can turn it on in the .env file."
 
 
-def _drafts(chosen: Chosen) -> Styled:
+def _drafts(chosen: Chosen) -> RichText:
     return paragraphs(
         "When someone needs a reply, I write one and show it to you, right below what's new from them. If a part of it "
         "answers one message, you see which one. I may also suggest a reaction, but only you can add it.",
@@ -72,7 +72,7 @@ def _drafts(chosen: Chosen) -> Styled:
     )
 
 
-def _write(chosen: Chosen) -> Styled:
+def _write(chosen: Chosen) -> RichText:
     return paragraphs(
         "Tell me who and what, and I'll write it. You see it before it goes out.",
         lines(
@@ -86,7 +86,7 @@ def _write(chosen: Chosen) -> Styled:
     )
 
 
-def _questions(chosen: Chosen) -> Styled:
+def _questions(chosen: Chosen) -> RichText:
     return paragraphs(
         lines(
             "Ask me anything about your chats:",
@@ -102,7 +102,7 @@ def _questions(chosen: Chosen) -> Styled:
     )
 
 
-def _files(chosen: Chosen) -> Styled:
+def _files(chosen: Chosen) -> RichText:
     return paragraphs(
         "Ask me about something you were sent, or send it to me yourself.",
         lines('"what\'s the total in the PDF from Sam?"', "\"what's in Mira's photo?\""),
@@ -113,7 +113,7 @@ def _files(chosen: Chosen) -> Styled:
     )
 
 
-def _memory(chosen: Chosen) -> Styled:
+def _memory(chosen: Chosen) -> RichText:
     return paragraphs(
         "I remember things about the people you write with, so my drafts fit them. You can teach me:",
         lines(
@@ -129,7 +129,7 @@ def _memory(chosen: Chosen) -> Styled:
     )
 
 
-def _stickers(chosen: Chosen) -> Styled:
+def _stickers(chosen: Chosen) -> RichText:
     return paragraphs(
         "I can put a sticker in a draft when it fits. You always see it before you send it.",
         lines(
@@ -143,7 +143,7 @@ def _stickers(chosen: Chosen) -> Styled:
     )
 
 
-def _alerts(chosen: Chosen) -> Styled:
+def _alerts(chosen: Chosen) -> RichText:
     night, digest = chosen.night, chosen.digest_at
     has_night = night.begins != night.ends
     return paragraphs(
@@ -165,7 +165,7 @@ def _alerts(chosen: Chosen) -> Styled:
     )
 
 
-def _limits(chosen: Chosen) -> Styled:
+def _limits(chosen: Chosen) -> RichText:
     return paragraphs(
         "I can't send anything without your tap. I also can't read groups or listen to audio. And I don't know "
         "what was said before you connected me, unless you imported your old chats.",

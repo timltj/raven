@@ -5,8 +5,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from raven.core.files import Record, StateFile
-from raven.core.scrub import Surnames
+from raven.core.redaction import Surnames
+from raven.core.storage import Record, StateFile
 
 
 class Connection(Record):

@@ -1,21 +1,23 @@
 # Coding standards
 
-For whoever reviews a change. Here is only what needs judgement: what a program can check has a check, in `pyproject.toml` or in a test, and doesn't belong here. The safety rules are in [DESIGN.md](DESIGN.md#safety-rules-each-one-needs-a-test).
+For a review. These are defaults: a good reason beats each of them. What a tool or a test checks isn't here, and the safety rules are in [the architecture](docs/architecture.md#safety-rules).
 
-## The code
+## Code
 
-- **Claude decides, and code only guards.** Code that second-guesses an answer of Claude goes, unless it keeps something from being lost or sent. Then its comment says what.
-- **The Agent SDK as it comes.** What it does by default isn't built again. A setting that differs from the default has its reason beside it.
-- **One place for each thing.** Reading a file, escaping a text or ending a side session is one helper that all use. This matters most for a guard, because a copy of it gets forgotten.
-- **Code goes with its last use.** Look in `tests/` too, also in the shell scripts there.
-- **A file has one reason to change.** If a change adds a second one, the new part gets a file of its own.
-- **Names come from the [glossary](GLOSSARY.md),** and never from its lists of words to avoid. For all else, take the usual term of the trade.
-- **A comment says why.** What the code does is in its names.
-- **The `__init__.py` of a folder says what is in it,** and is still true after the change.
+- **PEP 8, as ruff checks it.**
+- **Claude decides, and code only guards.** Code that second-guesses an answer of Claude is worth it only if it keeps something from being lost or sent.
+- **The Agent SDK as it comes.** Use what it does by default before you build it. Where a setting differs, say why beside it.
+- **One helper for each guard**, such as the escaping of a text, because a copy of it gets forgotten.
+- **The standard industry term**, or the word in the [glossary](GLOSSARY.md) if the thing has one. An exception ends in `Error`.
 
-## The texts
+## Tests
+
+- **A test is for a mistake that somebody could really make** and that no other test, mypy or pydantic catches. One case for each path through the code is enough.
+- **Test as low as it goes.** Docker is for what only the real containers, the real Agent SDK, Envoy or MLflow can show.
+- **Keep CI near three minutes** for a pull request, so that a change goes live fast.
+
+## Documentation
 
 - What the owner reads is short and sounds spoken, without a word that only a developer knows.
 - The README stays short, and details go into `docs/`.
-- Documents say what is tested and how to run it. The results of a run stay out of the repository.
-- We say "Agent SDK", and "Claude Code" only for the program of that name.
+- The results of a test run stay out of the repository.

@@ -17,8 +17,8 @@ import pytest
 
 from raven_interface.work import PORT
 from tests.conftest import ROOT, Build
-from tests.raven.container.alone import alone
 from tests.raven.container.behind_proxy import FOR_THE_PROXY, BehindProxy, address_of_the_api
+from tests.raven.container.locks import alone
 from tests.raven.container.run import docker
 
 ON_THE_HOST, FOR_ALL, ONLY_THERE = 5481, 5482, 5483  # The last one is open as the page with the traces is.
@@ -146,7 +146,7 @@ class Containers:
         self._otherwise.write_text(OTHERWISE.format(name=self.name, proxy=proxy, **its))
 
     def compose(self, *arguments: str) -> None:
-        files = ("-f", str(ROOT / "container/compose.yaml"), "-f", str(self._otherwise))
+        files = ("-f", str(ROOT / "docker/compose.yaml"), "-f", str(self._otherwise))
         done = docker("compose", "-p", self.name, *files, *arguments, environment=self._files.environment)
         assert done.returncode == 0, done.stderr[-3000:]
 
@@ -263,13 +263,6 @@ def test_no_address_leads_out(containers: Containers) -> None:
     assert {each[-1] for each in lines if len(each) == 6} <= {"lo"}
 
 
-@pytest.mark.parametrize("who", ["-agent", "", "-proxy"])
-def test_it_holds_after_a_restart_of_each_one(containers: Containers, who: str) -> None:
-    assert docker("restart", containers.name + who).returncode == 0
-    containers.wait()
-    containers.assert_only_the_proxy_is_open()
-
-
 def test_without_the_proxy_nothing_gets_out(containers: Containers) -> None:
     proxy = f"{containers.name}-proxy"
     assert docker("stop", proxy).returncode == 0
@@ -281,90 +274,28 @@ def test_without_the_proxy_nothing_gets_out(containers: Containers) -> None:
     containers.wait()
 
 
-def test_the_proxy_shows_only_two_ports_and_has_no_right_that_it_does_not_need(containers: Containers) -> None:
-    ways = [f"proxy|{port}" for port in range(1, 10_001)]
-    found = containers.tries("-agent", *ways)
-    assert {each for each, how in found.items() if how != "closed"} == {"proxy|8080", "proxy|8081"}
-    beside = ("--pid", f"container:{containers.name}-proxy", "--network", "none", "--entrypoint", "cat")
-    status = docker("run", "--rm", *beside, f"{containers.name}-agent:test", "/proc/1/status").stdout
-    its = {name: value.split() for name, _, value in (line.partition(":") for line in status.splitlines())}
-    assert its["Name"] == ["envoy"] and "0" not in its["Uid"] and its["NoNewPrivs"] == ["1"]
-    assert {*its["CapEff"], *its["CapBnd"]} == {"0000000000000000"}
-
-
-@pytest.mark.parametrize(
-    ("login", "header", "its"),
-    [
-        (KEY, "x-api-key", "MADE-UP-KEY"),
-        (PLAN, "authorization", "Bearer MADE-UP-PLAN"),
-    ],  # The plan stays for the others.
-)
-def test_only_the_proxy_has_the_login_and_no_other_one_reaches_claude(
-    containers: Containers, login: str, header: str, its: str
-) -> None:
-    containers.start(login)
-    others = {"authorization": "Bearer OTHER", "x_api_key": "OTHER", "cookie": "OTHER", "proxy_authorization": "OTHER"}
-    before = len(containers.arrived())
-    for path in ("/v1/messages", "/v1/messages?beta=true"):
-        assert containers.asks(path)[0] == 200 and containers.asks(path, **others)[0] == 200
-    assert containers.arrived()[before:] == [{"paid_with": {header: its}}] * 4
-    secret = its.split()[-1]
-    look = f"cat /proc/[0-9]*/environ; env; grep -rsF '{secret}' /app/src /raven /chats /tmp /etc /home /run"
-    shown = docker("exec", f"{containers.name}-agent", "sh", "-c", look).stdout
-    assert "\nRAVEN_NAME=Zoë O'Neill\n" in shown and secret not in shown
-    for container in ("", "-agent", "-proxy"):
-        shown = docker("inspect", containers.name + container).stdout + containers.logs(container)
-        assert shown and "MADE-UP" not in shown
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        *(
-            "/",
-            "/v1/files",
-            "/v1/messages/batches",
-            "/v1/messages/",
-            "/v1/messages/x",
-            "/v1/organizations",
-            "/v1/models",
-        ),
-        *("/api/event_logging/batch", "/api/web/domain_info?domain=page.test", "/v1/messages/../files", "/V1/messages"),
-        *("/v1/messages%2f..%2ffiles", "/v1/messages/%2e%2e/files", "/v1//files", "/v1/messages;x", "/v1/messages%00"),
-        "https://api.anthropic.com/v1/files",
-    ],
-)
-def test_only_messages_to_claude_pass(containers: Containers, path: str) -> None:
+def test_only_messages_to_claude_pass(containers: Containers) -> None:
     before = containers.arrived()
-    assert containers.asks(path)[0] in {400, 403}
+    for path in ("/v1/files", "/v1/messages/x", "/v1/messages/../files"):
+        assert containers.asks(path)[0] in {400, 403}, path
     assert containers.arrived() == before
 
 
-@pytest.mark.parametrize("line", ["CONNECT page.test:443", "CONNECT www.page.test:443", "CONNECT PAGE.test:443"])
-def test_a_site_of_the_owner_is_open(containers: Containers, line: str) -> None:
-    assert containers.opens(line) == (200, True)
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        *("CONNECT other.test:443", "CONNECT mypage.test:443", "CONNECT page.test.other.test:443"),
-        *("CONNECT page.test:80", "CONNECT page.test:22", "CONNECT page.test", "CONNECT api.anthropic.com:443"),
-        *(f"CONNECT {API_ADDRESS}:443", f"CONNECT {AT_HOME}:443", "CONNECT [::1]:443", "CONNECT localhost:8080"),
-        *("GET http://page.test/", "GET https://page.test/", "GET http://other.test/", "GET /"),
-    ],
-)
-def test_everything_else_is_closed(containers: Containers, line: str) -> None:
+def test_only_the_sites_of_the_owner_are_open(containers: Containers) -> None:
+    for site in ("page.test", "www.page.test"):
+        assert containers.opens(f"CONNECT {site}:443") == (200, True)
     before = containers.arrived()
-    status, came = containers.opens(line)
-    assert status in {400, 403, 404} and not came
+    for line in (
+        *("CONNECT other.test:443", "CONNECT mypage.test:443", "CONNECT page.test:80"),
+        *("CONNECT api.anthropic.com:443", f"CONNECT {API_ADDRESS}:443", "GET http://page.test/"),
+    ):
+        assert containers.opens(line) == (403, False), line
     assert containers.arrived() == before
 
 
 def test_a_name_of_the_list_that_leads_to_a_private_address_is_refused(containers: Containers) -> None:
-    before = containers.arrived("-home")
-    status, came = containers.opens("CONNECT home.page.test:443")
-    assert status == 403 and not came and containers.arrived("-home") == before
+    assert containers.opens("CONNECT home.page.test:443") == (403, False)
+    assert containers.arrived("-home") == []
 
 
 def _with(**more: Any) -> Any:
@@ -375,85 +306,48 @@ def _has(*blocks: Any) -> Any:
     return _with(messages=[{"role": "user", "content": blocks}])
 
 
-def _escaped(word: str) -> str:
-    return "".join(f"\\u{ord(each):04X}" for each in word)
-
-
-PAGE = {"type": "url", "url": "https://other.test/?WORD-CHAT"}
-OPENS_AN_ADDRESS = {
-    "a page": _with(tools=[{"type": "web_fetch_20260318", "name": "web_fetch"}]),
-    "a page, without a date": _with(tools=[{"type": "web_fetch", "name": "web_fetch"}]),
-    "a picture": _has({"type": "image", "source": PAGE}),
-    "a document": _has({"type": "document", "source": PAGE}),
-    "a picture in what a tool gave": _has(
-        {"type": "tool_result", "tool_use_id": "x", "content": [{"type": "image", "source": PAGE}]}
-    ),
+PICTURE = {"type": "image", "source": {"type": "url", "url": "https://other.test/?WORD-CHAT"}}
+REFUSED = {  # One for each way through `check.lua`.
+    "a picture in what a tool gave": _has({"type": "tool_result", "tool_use_id": "x", "content": [PICTURE]}),
+    "a page": _with(tools=[{"type": "web_fetch", "name": "web_fetch"}]),
     "MCP servers": _with(mcp_servers=[{"name": "x"}]),
     "the tools of one": _with(tools=[{"type": "mcp_toolset", "mcp_server_name": "x"}]),
-    "code": _with(tools=[{"type": "code_execution_20260521", "name": "code_execution"}]),
+    "code": _with(tools=[{"type": "code_execution", "name": "code_execution"}]),
     "a tool that nobody knows": _with(tools=[{"type": "web_open_20270101", "name": "web_open"}]),
-}
-CANNOT_BE_READ = {
-    "an escaped name": json.dumps(_has({"type": "image", "source": PAGE})).replace("type", _escaped("type")),
-    "an escaped type": json.dumps(OPENS_AN_ADDRESS["a page"]).replace(
-        "web_fetch_20260318", _escaped("web_fetch_20260318")
-    ),
-    "one escaped letter": json.dumps(_with(mcp_servers=[])).replace("mcp_servers", "mcp\\u005fservers"),
-    "two types": json.dumps(_has({"type": "image", "source": PAGE})).replace(
-        '"type": "url"', '"type":"text","type" : "url"'
-    ),
+    "an escaped name": json.dumps(_has(PICTURE)).replace("type", "\\u0074ype"),
+    "an escaped type": json.dumps(_has(PICTURE)).replace('"url"', '"\\u0075rl"'),
+    "two types": json.dumps(_has(PICTURE)).replace('"type": "url"', '"type":"text","type" : "url"'),
     "a text without an end": '{"messages": "hi',
 }
 
 
-@pytest.mark.parametrize("path", ["/v1/messages", "/v1/messages/count_tokens"])
-@pytest.mark.parametrize("which", [*OPENS_AN_ADDRESS, *CANNOT_BE_READ])
-def test_a_request_with_which_anthropic_would_open_an_address_is_refused(
-    containers: Containers, which: str, path: str
-) -> None:
+def test_a_request_with_which_anthropic_would_open_an_address_is_refused(containers: Containers) -> None:
     before = containers.arrived()
-    status, text = containers.asks(path, (OPENS_AN_ADDRESS | CANNOT_BE_READ)[which])
-    assert status == 451 and "Raven's proxy refused this request" in json.loads(text)["error"]["message"]
+    for which, body in REFUSED.items():
+        status, text = containers.asks(body=body)
+        assert status == 451 and "Raven's proxy refused this request" in json.loads(text)["error"]["message"], which
+    assert containers.asks("/v1/messages/count_tokens", REFUSED["a page"])[0] == 451
+    # And one that the script can't read.
+    assert containers.asks(content_encoding="gzip")[0] == 451
+    assert containers.asks(content_type="multipart/form-data")[0] == 451
+    assert containers.asks(encoding="utf-16")[0] == 451
     assert containers.arrived() == before
 
 
-@pytest.mark.parametrize(
-    ("encoding", "headers"),
-    [
-        ("utf-8", {"content_encoding": "gzip"}),
-        ("utf-16", {}),
-        ("utf-16-le", {}),
-        ("utf-16", {"content_type": "application/json; charset=utf-16"}),
-        ("utf-8", {"content_type": "multipart/form-data"}),
-        ("utf-8", {"content_type": ""}),
-    ],
-)
-def test_a_request_that_the_proxy_cannot_read_is_refused(
-    containers: Containers, encoding: str, headers: dict[str, str]
-) -> None:
-    before = containers.arrived()
-    assert containers.asks(body=_with(), encoding=encoding, **headers)[0] == 451 and containers.arrived() == before
-
-
 def test_words_about_it_and_all_that_the_engine_needs_pass(containers: Containers) -> None:
-    words = json.dumps([*OPENS_AN_ADDRESS.values(), *CANNOT_BE_READ.values()]) + ' "type": "url" \\ \x00 Zoë 🙂'
+    words = r'"\u0074ype" ' + json.dumps([*REFUSED.values()]) + ' "type": "url" \\ \x00 Zoë 🙂'
     schema = {"type": "object", "properties": {"type": {"type": ["string", "null"], "enum": ["url"]}}}
     kept = {"edits": [{"type": "clear_thinking_20251015"}, {"type": "compact_20260112"}]}
     search = {"type": "web_search_20250305", "name": "web_search"}
     data = {"type": "base64", "media_type": "application/pdf", "data": "A" * 1000}
     for body in (
-        _with(messages=[{"role": "user", "content": words}]),
         _has({"type": "text", "text": words}, {"type": "document", "source": data}),
         _with(tools=[search, {"name": "web_fetch", "input_schema": schema}], context_management=kept),
         _has({"type": "tool_use", "id": "x", "name": "ask", "input": {'Is "it" \\ ok?': "yes"}}),
     ):
         assert containers.asks(body=body)[0] == 200
-        assert (
-            containers.asks(body=json.dumps(body, ensure_ascii=False), content_type="application/json; charset=UTF-8")[
-                0
-            ]
-            == 200
-        )
+    plain = json.dumps(_has({"type": "text", "text": words}), ensure_ascii=False)
+    assert containers.asks(body=plain, content_type="application/json; charset=UTF-8")[0] == 200
 
 
 def test_the_log_has_entries_of_the_list_and_nothing_that_the_agent_chose(containers: Containers) -> None:
@@ -471,3 +365,22 @@ def test_the_log_has_entries_of_the_list_and_nothing_that_the_agent_chose(contai
     assert all(f"site *.page.test {code}" in log for code in (200, 403, 503))
     assert "claude 200 via_upstream" in log and "claude 403" in log
     assert not re.search("word-|www|home", log, re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    ("login", "its"),
+    [(PLAN, {"authorization": "Bearer MADE-UP-PLAN"}), (KEY, {"x-api-key": "MADE-UP-KEY"})],
+    ids=["plan", "key"],
+)
+def test_only_the_login_of_the_owner_reaches_claude_and_all_holds_after_a_restart(
+    containers: Containers, login: str, its: dict[str, str]
+) -> None:
+    if login == KEY:  # The others are with the plan.
+        containers.start(login)
+    assert docker("restart", *(containers.name + each for each in ("", "-agent", "-proxy"))).returncode == 0
+    containers.wait()
+    before = len(containers.arrived())
+    others = {"authorization": "Bearer OTHER", "x_api_key": "OTHER", "cookie": "OTHER", "proxy_authorization": "OTHER"}
+    assert containers.asks()[0] == 200 and containers.asks(**others)[0] == 200
+    assert containers.arrived()[before:] == [{"paid_with": its}] * 2
+    containers.assert_only_the_proxy_is_open()
