@@ -15,7 +15,13 @@ ROOT = Path(__file__).parents[1]
 Build = Callable[[str], str]
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--part", default="1/1", help="Run only one part of the tests, such as 2/3. CI runs all parts at once."
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """A file named `*_in_docker.py` needs Docker. All of its tests go to one worker, because they share a container, unless
     a test names another group."""
     for item in items:
@@ -23,6 +29,18 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.docker)
             if not item.get_closest_marker("xdist_group"):
                 item.add_marker(pytest.mark.xdist_group(item.path.stem))
+    part, parts = map(int, config.getoption("--part").split("/"))
+    items[:] = in_part(items, part, parts)
+
+
+def in_part(items: list[pytest.Item], part: int, parts: int) -> list[pytest.Item]:
+    """Each test is in exactly one part. A file with Docker stays whole, because its tests share a container."""
+    assert 1 <= part <= parts
+    files = sorted({item.path for item in items if item.get_closest_marker("docker")})
+    others = [item for item in items if item.path not in files]
+    mine = {*files[part - 1 :: parts]}
+    chosen = {*map(id, others[part - 1 :: parts])}
+    return [item for item in items if item.path in mine or id(item) in chosen]
 
 
 @pytest.fixture(scope="session", autouse=True)
