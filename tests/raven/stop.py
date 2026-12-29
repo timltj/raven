@@ -24,24 +24,16 @@ class Stop:
     def __init__(self, world: World, patch: pytest.MonkeyPatch) -> None:
         self._world = world
         self.happened = False
-        self._writes = self._calls = -1  # How many are left until the stop. Below 0, it never comes.
+        self._writes = -1  # How many are left until the stop. Below 0, it never comes.
         self._moments = -1  # The same, but for `at_moment`.
-        self._after = False  # The stop comes after the write or the call took effect.
-        self._method = ""
+        self._after = False  # The stop comes after the write took effect.
         self._is_gone = False  # Since the stop. Until `restart`, nothing of the app may go on.
         patch_writes(patch, self._write)
         self._call = world.telegram.call
         patch.setattr(world.telegram, "call", self._call_telegram)
 
     def at_write(self, nth: int, after: bool) -> None:
-        self._writes, self._calls, self._after = nth, -1, after
-
-    def at_call(self, nth: int, after: bool) -> None:
-        """Counts all calls but the ones for updates."""
-        self._calls, self._writes, self._after = nth, -1, after
-
-    def after_call(self, method: str, nth: int) -> None:
-        self._calls, self._after, self._method = nth, True, method
+        self._writes, self._after = nth, after
 
     def at_moment(self, nth: int) -> None:
         """Counts what is right before and right after each write and each call but the ones for updates."""
@@ -49,7 +41,7 @@ class Stop:
 
     def restart(self) -> None:
         """Start the app again, and let it do all that is due."""
-        self._writes = self._calls = self._moments = -1
+        self._writes = self._moments = -1
         self._is_gone = False
         self._world.start()
         self._world.settle()
@@ -58,17 +50,20 @@ class Stop:
         self._still_there()
         if self._moments > 0:
             self._around(lambda: write_whole(*args))
-            return
-        self._writes = self._at(self._writes, lambda: write_whole(*args))[0]
+        elif self._writes == 1:
+            self._writes, self.happened = -1, True
+            if self._after:
+                write_whole(*args)
+            raise Stopped
+        else:
+            self._writes -= 1
+            write_whole(*args)
 
     def _call_telegram(self, method: str, **params: Any) -> Any:
         self._still_there()
-        if method == "getUpdates" or self._method not in ("", method):
+        if method == "getUpdates" or self._moments <= 0:
             return self._call(method, **params)
-        if self._moments > 0:
-            return self._around(lambda: self._call(method, **params))
-        self._calls, result = self._at(self._calls, lambda: self._call(method, **params))
-        return result
+        return self._around(lambda: self._call(method, **params))
 
     def _around(self, do: Callable[[], Any]) -> Any:
         self._moment()
@@ -85,15 +80,6 @@ class Stop:
     def _still_there(self) -> None:
         if self._is_gone:
             raise Stopped
-
-    def _at(self, left: int, do: Callable[[], Any]) -> tuple[int, Any]:
-        if left != 1:
-            return left - 1, do()
-        self._writes = self._calls = -1
-        self.happened = True
-        if self._after:
-            do()
-        raise Stopped
 
 
 class AgentStop:

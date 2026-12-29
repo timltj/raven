@@ -161,6 +161,18 @@ def test_an_edit_that_brings_another_one_takes_the_old_one_away(world: World) ->
     assert path.read_text() == "MADE-UP second"
 
 
+def test_one_that_leaves_the_history_goes(world: World) -> None:
+    world.settings |= {"MESSAGES_KEPT": "20"}
+    world.start()
+    number = world.sends_file(MIRA, LAKE)["message_id"]
+    world.settle()
+    assert there(world, number)
+    for _ in range(20):
+        world.writes(MIRA, "hi")
+    world.settle()
+    assert there(world, number) is None
+
+
 def test_of_many_only_the_latest_open_by_themselves(world: World) -> None:
     numbers = [world.sends_file(MIRA, b"MADE-UP", "a.txt")["message_id"] for _ in range(MOST_NEW + 2)]
     world.settle()

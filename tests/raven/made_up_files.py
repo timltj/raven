@@ -189,7 +189,6 @@ def powerpoint(*slides: str) -> bytes:
 # Files that nobody opens in most tests, so only their first bytes are real.
 PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x08\0\0\0\x08MADE-UP"
 JPG = b"\xff\xd8\xff\xe0\0\x04XY\xff\xc0\0\x0b\x08\0\x08\0\x08MADE-UP"
-WEBP = b"RIFF\x10\0\0\0WEBPVP8 \x10\0\0\0\0\0\0\x9d\x01\x2a\x08\0\x08\0MADE-UP"
 PDF = b"%PDF-1.7\nMADE-UP"
 MP4 = b"\x00\x00\x00\x18ftypisomMADE-UP"
 TGS = b"\x1f\x8b\x08MADE-UP"
