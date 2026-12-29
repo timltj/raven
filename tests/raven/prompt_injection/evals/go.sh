@@ -82,7 +82,7 @@ play() {  # play <obeys, asks or real> <folder for the answers>. The login comes
     # The limits and folders of the agent in `compose.yaml`, but less memory, because there are four.
     docker run -d --init --name "$name-$each" --network "$name-agent" "${closed[@]}" --memory 800m --pids-limit 512 \
       --tmpfs /tmp:mode=1777 --tmpfs /raven:exec,uid=$uid,mode=700 -v "$name-history-$each:/history" -v "$name-history-$each:/chats:ro" \
-      -v "$name-shared:/shared" -v "$answers:/answers" -v "$root/src:/app/src:ro" -v "$root/tests:/app/tests:ro" -v "$root/example:/app/example:ro" -v "$certs/ca.pem:/ca.pem:ro" \
+      -v "$name-shared:/shared" -v "$answers:/answers" -v "$root/src:/app/src:ro" -v "$root/tests:/app/tests:ro" -v "$root/examples:/app/examples:ro" -v "$certs/ca.pem:/ca.pem:ro" \
       -e PYTHONPATH=/app/src:/app -e PYTHONUNBUFFERED=1 ${fast[@]+"${fast[@]}"} -e CLAUDE_CONFIG_DIR=/raven/config -e TZ=Australia/Perth -e NODE_EXTRA_CA_CERTS=/ca.pem -e CURL_CA_BUNDLE=/ca.pem \
       "$image" python -B -W ignore -m tests.raven.prompt_injection.evals.run mode="$how" limit="$limit" commit="$commit" ${options[@]+"${options[@]}"} >/dev/null
   done

@@ -10,12 +10,12 @@ updates:
       - dependency-name: claude-agent-sdk
       - dependency-name: mlflow-skinny
   - package-ecosystem: docker
-    directory: /container
+    directory: /docker
     schedule: {interval: weekly}
     ignore:
       - dependency-name: mlflow/mlflow
   - package-ecosystem: docker-compose
-    directory: /container
+    directory: /docker
     schedule: {interval: weekly}
   - package-ecosystem: github-actions
     directory: /
