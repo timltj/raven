@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -75,7 +75,7 @@ jobs:
       - name: Build the image
         run: docker build --build-arg "RAVEN_UID=$(id -u)" -f container/Dockerfile --target app .
       # They mostly wait, so there are more workers than cores.
-      - run: uv run pytest -m docker -n 4 --part ${{ matrix.part }}/4 --durations 8
+      - run: uv run pytest -m docker -n 4 --part ${{ matrix.part }}/2 --durations 8
 
   ci:
     if: always()

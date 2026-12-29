@@ -1,4 +1,5 @@
-"""The backup in one encrypted file, and the way back. The script around it is in `container/test_backup_in_docker.py`."""
+"""The backup in one encrypted file, and the way back. The script around it is in
+`tests/raven/container/test_agent_in_docker.py`."""
 
 import io
 import itertools

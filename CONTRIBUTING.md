@@ -93,4 +93,4 @@ It has a fixed version, so an update is always your decision. The [Agent SDK](ht
 
 ## Update Envoy
 
-The proxy and the page of the traces use the same image of [Envoy](https://www.envoyproxy.io), with a fixed version in `container/`. After an update, CI is the check: `test_proxy_in_docker.py` tries each way around the allowlist.
+The proxy and the page of the traces use the same image of [Envoy](https://www.envoyproxy.io), with a fixed version in `container/`. After an update, CI is the check: `test_proxy_in_docker.py` tries to get around the allowlist.

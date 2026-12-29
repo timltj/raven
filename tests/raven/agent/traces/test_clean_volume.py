@@ -1,5 +1,5 @@
 """The program that starts MLflow packs the database after each deletion, so that the deleted bytes are gone. With a small
-database here. With the one of the real MLflow, it is in `tests/raven/container/test_forgotten_in_docker.py`."""
+database here. With the one of the real MLflow, it is in `tests/raven/container/test_traces_in_docker.py`."""
 
 import sqlite3
 from collections.abc import Callable

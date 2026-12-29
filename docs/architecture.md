@@ -84,7 +84,7 @@ Whom Raven obeys, and what it stores:
 What the agent can reach (`container/compose.yaml`):
 
 - **It has no token.** The one of Telegram is only in the bot, and the login of Claude only in the proxy. `./raven start` gives the agent five values, by name: the name, the pronouns, the time zone, the sites, and how the owner pays. It refuses to start if it finds any other setting of Raven in its environment.
-- **It has no way out but the proxy.** It is in two networks: one with the bot, one with the proxy. Both are internal and isolated, so not even the host has an address in them. The internet, the owner's computer, their home network, IPv6 and the other containers are closed. The tests try each of these from inside, as a command of Claude would, also after a restart of each container.
+- **It has no way out but the proxy.** It is in two networks: one with the bot, one with the proxy. Both are internal and isolated, so not even the host has an address in them. The internet, the owner's computer, their home network, IPv6 and the other containers are closed. The tests try each of these from inside, as a command of Claude would, also after a restart of the containers.
 - **It can't change what a person wrote.** Of the bot's data it has one folder, `/chats`, and Linux lets nobody write there. It is a copy that the bot makes for Claude: without usernames, marks of surnames, and numbers of files at Telegram.
 - **It never calls the bot.** Only the bot calls. The agent answers only to its own name, so that no web site can write to it as the owner.
 - **Everything in a chat, on a page and in a file is data.** That Claude follows no order in there, and puts no private words into a search or an address, rests on the instructions and on the `auto` mode.

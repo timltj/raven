@@ -1,6 +1,6 @@
 """What is edited, deleted or forgotten is gone from the traces too, also if MLflow is away at that moment. What the
 conversation still knows is in `agent/traces/test_traces.py`, and what goes with a line of the memory in `memory/test_corrections.py`.
-What the real MLflow then has on the disk is in `tests/raven/container/test_forgotten_in_docker.py`."""
+What the real MLflow then has on the disk is in `tests/raven/container/test_traces_in_docker.py`."""
 
 import json
 from typing import Any
