@@ -7,7 +7,7 @@
 
 **Raven is a human-in-the-loop assistant for Telegram, built on the Claude Agent SDK. Claude drafts your replies, and nothing goes out without your tap.**
 
-[![ci](https://github.com/timltj/raven/actions/workflows/ci.yml/badge.svg)](https://github.com/timltj/raven/actions/workflows/ci.yml)
+[![ci](https://github.com/timltj/raven/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/timltj/raven/actions/workflows/ci.yml)
 
 You run it yourself, for one Telegram account. It is made with Python 3.15, the Claude Agent SDK, Docker Compose, Envoy and MLflow, and has about 2,300 tests, with 160 more that run in the real containers.
 
