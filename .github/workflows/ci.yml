@@ -1,4 +1,5 @@
-# Runs for `main` and for each pull request. It needs no token of Telegram or Claude: all tests use made-up ones.
+# Runs for each pull request. It needs no token of Telegram or Claude: all tests use made-up ones. A pull request must have
+# all of `main` in it before it is merged, so `main` then has the same files, and only the quick checks run again there.
 #
 # `main` takes a change only if the last job, `ci`, is green. So its name is in the rules of the branch too.
 name: ci
@@ -36,6 +37,7 @@ jobs:
       - run: uv run mypy
 
   tests:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -54,6 +56,7 @@ jobs:
 
   # With the real Agent SDK in its image, without a network.
   docker:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -81,4 +84,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: All jobs are green
-        run: test "${{ needs.checks.result }} ${{ needs.tests.result }} ${{ needs.docker.result }}" = "success success success"
+        env:
+          RESULTS: ${{ needs.checks.result }} ${{ needs.tests.result }} ${{ needs.docker.result }}
+          EXPECTED: success ${{ github.event_name == 'pull_request' && 'success success' || 'skipped skipped' }}
+        run: test "$RESULTS" = "$EXPECTED"

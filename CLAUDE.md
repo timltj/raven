@@ -21,7 +21,7 @@ A private assistant for the Telegram chats of one person, the owner. With the Cl
 
 ## When you change the code
 
-- `uv run pytest`, `uv run mypy` and `uv run pre-commit run --all-files` must pass. `uv run pytest -m docker` must pass once before a new version goes live.
+- Here, run the tests of what you changed, `uv run mypy` and `uv run pre-commit run --all-files`. CI runs all tests, also those with Docker, on the pull request, and must be green before a new version goes live.
 - Each safety rule in `DESIGN.md` has a test. For a new rule, add one, then break the rule in a copy and see the test fail.
 - After a change to the instructions for Claude, the prompt injection tests must run with the real Claude before it goes live: `tests/raven/prompt_injection/real/go.sh`. They cost some of the owner's plan, so ask before each run.
 - Before you change the form of a stored file, read `src/raven/core/version.py`.

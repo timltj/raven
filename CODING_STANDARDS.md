@@ -13,6 +13,13 @@ For whoever reviews a change. Here is only what needs judgement: what a program 
 - **A comment says why.** What the code does is in its names.
 - **The `__init__.py` of a folder says what is in it,** and is still true after the change.
 
+## The tests
+
+- **A test earns its place.** It fails for a mistake that no other test catches, and somebody could really make that mistake. A constant, a text, or what mypy and pydantic check needs none.
+- **One case for each path through the code.** Ten inputs that take the same path are one case.
+- **As low as it goes.** What a plain function decides is tested there. A test with Docker is only for what the real containers, the real Agent SDK, Envoy or MLflow alone can show.
+- **CI takes at most about three minutes** for a pull request. A test that takes over two seconds needs a reason.
+
 ## The texts
 
 - What the owner reads is short and sounds spoken, without a word that only a developer knows.
