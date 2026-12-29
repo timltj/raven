@@ -5,12 +5,15 @@
     attachments/    those that the import brought in. See `imported_attachments.py`
     memory/         the first memory from the import, until the agent has it. See `raven/memory/migration.py`
 
-Nothing is kept in memory, so what a method returns is what is on the disk. Only the loop may use this.
+A file is read again only when it is another one (`FileCache`), so what a method returns is what is on the disk. Only the
+loop may use this.
 """
 
+import os
 import shutil
 from collections.abc import Callable, Sequence
 from collections.abc import Set as AbstractSet
+from functools import cache
 from hashlib import blake2b
 from pathlib import Path
 
@@ -21,7 +24,7 @@ from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.log import Log
 from raven.core.redaction import Surnames, has_letters, redact
-from raven.core.storage import DamagedError, read_lines, read_whole, write_lines, write_whole
+from raven.core.storage import DamagedError, FileCache, read_lines, read_whole, write_lines, write_whole
 
 UNKNOWN = "Someone"
 GONE = ".gone-"  # A folder that is being deleted.
@@ -35,6 +38,12 @@ class ChatStore:
         self._app = app
         self._log = log
         self._surnames = Surnames(app.now.secret)
+        # Each step asks for these of every chat, many times. To make a path takes longer than to look at its file.
+        self._state_path = cache(lambda chat: self.folder(chat) / "state.json")
+        self._history_path = cache(lambda chat: self.folder(chat) / "history.jsonl")
+        self._states = FileCache(lambda path: read_whole(path, ChatState))
+        self._messages = FileCache(lambda path: read_lines(path, Message))
+        self._versions = FileCache(_version_of)
         self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
         for left in self._root.glob(f"{GONE}*"):  # A stop came in the middle of a deletion.
             shutil.rmtree(left, ignore_errors=True)
@@ -51,23 +60,22 @@ class ChatStore:
     def memory(self, chat: int) -> Path:
         return self.folder(chat) / "memory"
 
-    def _state(self, chat: int) -> Path:
-        return self.folder(chat) / "state.json"
-
-    def _history(self, chat: int) -> Path:
-        return self.folder(chat) / "history.jsonl"
-
     # --- the state ---
 
     def all(self) -> list[int]:
-        return sorted(int(path.parent.name) for path in self._root.glob("*/state.json") if path.parent.name.isdecimal())
+        with os.scandir(self._root) as folders:  # Each step calls this often, and `glob` takes several times as long.
+            return sorted(
+                int(each.name)
+                for each in folders
+                if each.name.isdecimal() and os.path.exists(os.path.join(each.path, "state.json"))
+            )
 
     def exists(self, chat: int) -> bool:
-        return self._state(chat).exists()
+        return self._state_path(chat).exists()
 
     def state(self, chat: int) -> ChatState:
         try:
-            return read_whole(self._state(chat), ChatState) or ChatState(name=UNKNOWN)
+            return self._states.get(self._state_path(chat)) or ChatState(name=UNKNOWN)
         except DamagedError:
             self._log.event(E.FILE_DAMAGED, chat=chat)
             return self._write(chat, ChatState(name=UNKNOWN))
@@ -77,7 +85,8 @@ class ChatStore:
         return self._write(chat, self.state(chat).with_new(**values))
 
     def _write(self, chat: int, state: ChatState) -> ChatState:
-        write_whole(self._state(chat), state.model_dump_json())
+        self._states.forget(self._state_path(chat))
+        write_whole(self._state_path(chat), state.model_dump_json())
         return state
 
     # --- the messages ---
@@ -85,7 +94,7 @@ class ChatStore:
     def messages(self, chat: int) -> list[Message]:
         """The oldest first."""
         try:
-            return read_lines(self._history(chat), Message)
+            return [*self._messages.get(self._history_path(chat))]
         except DamagedError:
             self._log.event(E.FILE_DAMAGED, chat=chat)
             return []
@@ -117,17 +126,21 @@ class ChatStore:
         # The attachments first: after a stop in between, the same update comes again and does the rest.
         files = [each.file for each in messages if each.file]
         keep_only(self.folder(chat), {number for file in files for number in (file.id, file.preview)})
-        write_lines(self._history(chat), messages)
+        self._forget_history(chat)
+        write_lines(self._history_path(chat), messages)
+
+    def _forget_history(self, chat: int) -> None:
+        self._messages.forget(self._history_path(chat))
+        self._versions.forget(self._history_path(chat))
 
     def version(self, chat: int) -> str:
         """Tells if the messages are still the same. It changes with each new, edited or deleted one."""
-        try:
-            return blake2b(self._history(chat).read_bytes(), digest_size=8).hexdigest()
-        except FileNotFoundError:
-            return ""
+        return self._versions.get(self._history_path(chat))
 
     def delete(self, chat: int) -> None:
         """Delete the folder, with all that is in it."""
+        self._states.forget(self._state_path(chat))  # Its words don't stay in the memory of the program either.
+        self._forget_history(chat)
         gone = self._root / f"{GONE}{chat}"
         shutil.rmtree(gone, ignore_errors=True)
         self.folder(chat).replace(gone)
@@ -172,6 +185,13 @@ class ChatStore:
 
     def name(self, chat: int) -> str:
         return self.names()[chat]
+
+
+def _version_of(history: Path) -> str:
+    try:
+        return blake2b(history.read_bytes(), digest_size=8).hexdigest()
+    except FileNotFoundError:
+        return ""
 
 
 def names_of(states: dict[int, ChatState], for_claude: bool = False) -> dict[int, str]:

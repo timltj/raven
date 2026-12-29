@@ -1,7 +1,7 @@
 """Files that are written whole. There is no database, so each file is the only truth about what is in it."""
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Self
 
@@ -95,6 +95,37 @@ def read_lines[T: Record](path: Path, kind: type[T], only_look: bool = False) ->
 
 def write_lines(path: Path, lines: Sequence[Record]) -> None:
     write_whole(path, "".join(f"{line.model_dump_json(exclude_defaults=True)}\n" for line in lines))
+
+
+class FileCache[T]:
+    """What was last read of each file, for as long as the file is the same. It asks the disk each time, so a file that
+    was changed, damaged or deleted is read again at once. What it gives is shared, so nobody may change it."""
+
+    def __init__(self, read: Callable[[Path], T]) -> None:
+        self._read = read
+        self._kept: dict[Path, tuple[tuple[int, ...] | None, T]] = {}
+
+    def get(self, path: Path) -> T:
+        stamp = _stamp(path)  # Before the file is read: if it changes in between, the next call reads it again.
+        if (kept := self._kept.get(path)) and kept[0] == stamp:
+            return kept[1]
+        self.forget(path)  # Reading can fail.
+        found = self._read(path)
+        self._kept[path] = stamp, found
+        return found
+
+    def forget(self, path: Path) -> None:
+        """Call it before a write too: a new file can get the inode of an old one, within one tick of the clock."""
+        self._kept.pop(path, None)
+
+
+def _stamp(path: Path) -> tuple[int, ...] | None:
+    """Tells if a file is still the same. None if there is none."""
+    try:
+        now = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return now.st_ino, now.st_size, now.st_mtime_ns, now.st_ctime_ns
 
 
 def set_aside(path: Path) -> None:
