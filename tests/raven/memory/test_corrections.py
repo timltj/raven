@@ -111,6 +111,7 @@ def test_no_draft_comes_before_the_memory_is_right(harness: Harness, body: Json)
     harness.bot.step()
     assert sides(harness) == 1 and cards(harness) == before
     harness.agent.release_sides()
+    harness.agent_goes_on()  # Until the correction has arrived.
     passes(harness)
     assert cards(harness) == before + 1
 
