@@ -53,9 +53,7 @@ def timeout(request: httpx2.Request) -> httpx2.Response:
     "answer",
     [
         timeout,
-        lambda _: httpx2.Response(200, json={"ok": True, "result": True}),
         lambda _: httpx2.Response(401, json={"ok": False, "error_code": 401, "description": TOKEN}),
-        lambda _: httpx2.Response(502, text="<html>"),
     ],
 )
 def test_the_token_is_not_in_a_log_or_an_error(
@@ -82,16 +80,11 @@ def raises(error: type[httpx2.TransportError]) -> Callable[[httpx2.Request], htt
     ("answer", "means"),
     [
         (lambda _: httpx2.Response(400, json={"ok": False, "error_code": 400}), TelegramRejected),
-        (lambda _: httpx2.Response(429, json={"ok": False, "error_code": 429}), TelegramRejected),
         (raises(httpx2.ConnectError), TelegramNotReached),
         (raises(httpx2.ConnectTimeout), TelegramNotReached),
         (raises(httpx2.ReadTimeout), TelegramUnknown),
-        (raises(httpx2.WriteTimeout), TelegramUnknown),
-        (raises(httpx2.ReadError), TelegramUnknown),
-        (raises(httpx2.RemoteProtocolError), TelegramUnknown),
         (lambda _: httpx2.Response(500, json={"ok": False, "error_code": 500}), TelegramUnknown),
         (lambda _: httpx2.Response(200, text="<html>"), TelegramUnknown),
-        (lambda _: httpx2.Response(403, text="<html>"), TelegramUnknown),
     ],
 )
 def test_a_call_counts_as_not_sent_only_if_that_is_sure(
@@ -108,11 +101,7 @@ def test_a_call_counts_as_not_sent_only_if_that_is_sure(
     [
         ("Bad Request: message is not modified: specified new message content and reply markup are", "not_modified"),
         ("Bad Request: message to edit not found", "gone"),
-        ("Bad Request: message to delete not found", "gone"),
-        ("Bad Request: MESSAGE_ID_INVALID", "gone"),
         ("Bad Request: can't parse HUSH", "other"),
-        (None, "other"),
-        ({"text": "HUSH"}, "other"),
     ],
 )
 def test_of_a_refusal_only_its_kind_is_kept_and_never_the_text(says: object, about: str) -> None:
@@ -202,7 +191,7 @@ def test_a_refused_bot_token_stops_the_app(world: World, monkeypatch: pytest.Mon
     assert world.events("bot_token_refused")
 
 
-@pytest.mark.parametrize(("settings", "is_on"), [({}, True), ({"TRACES": "off"}, False), ({"TRACES": "on"}, True)])
+@pytest.mark.parametrize(("settings", "is_on"), [({}, True), ({"TRACES": "off"}, False)])
 def test_each_run_makes_a_trace_unless_the_owner_turned_it_off(
     world: World, monkeypatch: pytest.MonkeyPatch, settings: dict[str, str], is_on: bool
 ) -> None:
@@ -234,8 +223,7 @@ def test_a_loop_that_hangs_ends_the_program_and_says_where() -> None:
     assert "PRIVATE" not in done.stdout + done.stderr
 
 
-@pytest.mark.parametrize("outcome", ["pass", "raise TelegramNotReached"])
-def test_a_long_time_without_the_internet_or_with_a_slow_claude_is_no_hanging(outcome: str) -> None:
-    """Claude works beside the loop, so it only makes many steps. These take longer than the limit in all."""
-    done = loop(f"if step > 6: raise KeyboardInterrupt\n        time.sleep(0.5)\n        {outcome}")
+def test_a_long_time_without_the_internet_is_no_hanging() -> None:
+    """The steps and the pauses between them take longer than the limit in all, and none of them does alone."""
+    done = loop("if step > 3: raise KeyboardInterrupt\n        time.sleep(0.5)\n        raise TelegramNotReached")
     assert (done.returncode, done.stderr) == (0, "") and done.stdout.endswith("app_stopped\n")

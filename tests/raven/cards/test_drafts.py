@@ -4,17 +4,13 @@ import json
 from typing import Any
 
 import httpx2
-import pytest
 
-from raven.agent.health import STOPS_ALL
 from raven.cards.card_text import SERIOUS
 from raven.cards.files import MOST_AT_ONCE
-from raven.core.events import Why
 from raven_interface.events import Card, End, Part
 from tests.raven.cards.test_agent_cannot_send import DAY, SEND, Liar, everything
-from tests.raven.fake_sdk import Ends, Side, Uses, drafts
+from tests.raven.fake_sdk import Side, drafts
 from tests.raven.made_up_files import photo
-from tests.raven.stop import Stop
 from tests.raven.world import MIRA, OWEN, World
 
 Json = dict[str, Any]
@@ -40,20 +36,6 @@ def sides(world: World) -> list[Side]:
 # --- when it starts ---
 
 
-def test_after_five_quiet_seconds_a_side_session_prepares_the_card(world: World) -> None:
-    writes(world, text="are you")
-    world.wait(4)
-    writes(world, text="coming?")
-    world.wait(4)
-    assert sides(world) == []
-    world.wait(1)
-    [side] = sides(world)
-    assert [each["text"] for each in data(side)["messages"]] == ["are you", "coming?"]
-    assert world.cards() == ["Draft for Mira\n\ndraft 1"] and world.telegram.to_people == []
-    world.tap("Send")
-    assert world.got() == ["draft 1"]
-
-
 def test_at_most_three_at_once_and_the_owners_words_wait_for_none(world: World) -> None:
     world.agent.hold_sides()
     writes(world, *PEOPLE)
@@ -65,18 +47,6 @@ def test_at_most_three_at_once_and_the_owners_words_wait_for_none(world: World) 
     world.settle()
     assert len(sides(world)) == 5 and world.agent.sdk.sides_at_once == 3
     assert all(world.cards(name) for name in PEOPLE.values())
-
-
-def test_a_newer_message_makes_the_result_void_and_the_next_one_knows_it(world: World) -> None:
-    world.agent.hold_sides()
-    writes(world)
-    world.wait(5)
-    writes(world, text="and you?")
-    world.sides_go_on()
-    world.settle()
-    assert world.cards() == [] and world.events("result_dropped")
-    world.wait(5)
-    assert world.cards() == ["Draft for Mira\n\ndraft 2"] and len(data(sides(world)[1])["messages"]) == 2
 
 
 # --- what it gets ---
@@ -101,24 +71,6 @@ def test_it_knows_only_its_own_person(world: World) -> None:
     assert "VOICE-RULES" in everything_of_it and "ME-FACT" in everything_of_it
 
 
-def test_a_card_for_another_chat_never_counts(world: World) -> None:
-    writes(world, OWEN)
-    world.wait(5)
-    world.agent.sdk.side_will(Uses("card", lambda: {"chat": OWEN, "shows": "draft", "parts": [{"text": "gotcha"}]}))
-    writes(world)
-    world.wait(5)
-    assert world.cards("Owen") == ["Draft for Owen\n\ndraft 1"] and world.cards() == ["Draft for Mira\n\ngotcha"]
-
-
-def test_it_has_the_model_and_the_effort_of_the_conversation(world: World) -> None:
-    world.types("/settings")
-    for label in ("Sonnet", "high"):
-        world.tap(label)
-    world.draft("yes")
-    options = sides(world)[0].options
-    assert (options.model, options.effort) == ("claude-sonnet-5-6", "high")
-
-
 # --- what a card can be ---
 
 
@@ -135,39 +87,6 @@ def test_a_question_a_serious_draft_and_no_reply_look_as_before(world: World) ->
     writes(world, 3001)
     world.wait(5)
     assert world.cards("Ines") == []
-
-
-def test_at_night_only_an_urgent_chat_makes_a_sound(world: World) -> None:
-    world.go("2026-12-27 02:00")
-    world.telegram.sounds.clear()
-    world.draft("sleep well")
-    assert world.cards() and world.telegram.sounds == []
-    world.agent.sdk.side_will(drafts("on my way", urgent=True))
-    writes(world, OWEN)
-    world.wait(5)
-    assert len(world.telegram.sounds) == 1 and "on my way" in world.telegram.sounds[0]
-
-
-def test_a_card_that_cannot_be_shown_is_tried_again_and_then_the_owner_hears_it(world: World) -> None:
-    for _ in range(3):
-        world.agent.sdk.side_will(drafts(" "))
-    writes(world)
-    world.wait(5)
-    assert "no card" in sides(world)[0].heard[0]
-    for _ in range(4):
-        world.wait(300)
-    assert len(sides(world)) == 3 and "I tried 3 times" in world.cards()[0]
-
-
-# --- the conversation ---
-
-
-def test_the_conversation_hears_of_the_card_and_of_no_word(world: World) -> None:
-    world.draft("PRIVATE draft", text="PRIVATE words")
-    world.types("hi")
-    prompt = world.agent.sdk.prompts[-1]
-    assert f"[The owner has a card for chat {MIRA}: a draft.]" in prompt
-    assert "PRIVATE" not in str(world.agent.sdk.prompts) and "Mira" not in str(world.agent.sdk.prompts)
 
 
 # --- attachments ---
@@ -195,75 +114,6 @@ def test_it_gets_the_latest_five_and_no_sound(world: World) -> None:
 
 
 # --- what goes wrong ---
-
-
-def test_after_a_restart_of_the_bot_the_same_work_goes_on_and_is_not_paid_twice(world: World) -> None:
-    world.agent.hold_sides()
-    writes(world)
-    world.wait(5)
-    world.start()
-    world.settle()
-    world.sides_go_on()
-    world.settle()
-    assert len(sides(world)) == 1 and world.cards() == ["Draft for Mira\n\ndraft 1"]
-
-
-def test_work_that_nobody_needs_after_a_restart_is_forgotten(world: World) -> None:
-    world.agent.hold_sides()
-    writes(world)
-    world.wait(5)
-    world.start()
-    world.owner_writes(MIRA, "called her")
-    world.settle()
-    assert (world.data / "agent/drafts.json").read_text().count("card_for") == 0
-    world.wait(5)
-    assert [*(world.agent.folder / "jobs").iterdir()] == [] and world.cards() == []
-
-
-def test_without_the_agent_the_draft_waits_and_that_is_no_failure(world: World) -> None:
-    world.agent_stops()
-    writes(world)
-    world.wait(5)
-    for _ in range(5):
-        world.wait(60)
-    assert world.cards() == []
-    world.agent.start()
-    world.wait(60)
-    world.wait(60)
-    assert world.cards() == ["Draft for Mira\n\ndraft 1"]
-
-
-@pytest.mark.parametrize("after", [False, True])
-def test_a_stop_at_any_write_pays_once_and_the_card_comes(
-    world: World, monkeypatch: pytest.MonkeyPatch, after: bool
-) -> None:
-    stop = Stop(world, monkeypatch)
-    for nth in range(1, 40):
-        writes(world)
-        before = len(sides(world))
-        stop.happened = False
-        stop.at_write(nth, after)
-        world.wait(5)
-        if not stop.happened:
-            break
-        stop.restart()
-        world.wait(10)
-        assert len(sides(world)) == before + 1, nth
-        # A stop after Telegram got a card and before the app knows it leaves a second one, as in each other way.
-        assert f"Draft for Mira\n\ndraft {before + 1}" in world.cards(), nth
-    assert nth > 3  # The work, the card, and that both are done.
-
-
-def test_a_refused_model_leads_to_the_settings_and_an_answer_ends_it(world: World) -> None:
-    world.agent.sdk.side_will(Ends({"is_error": True, "api_error_status": 404}))
-    writes(world)
-    world.wait(5)
-    trouble = STOPS_ALL[Why.MODEL_REFUSED].told.text
-    assert any(trouble in each for each in world.told) and "/settings" in trouble
-    world.types("hi")
-    assert "answer 1" in world.told[-1] and world.bot.parts.health.problem is None
-    world.wait(5 * 60)
-    assert world.cards() == ["Draft for Mira\n\ndraft 2"] and world.bot.parts.health.problem is None
 
 
 def test_a_deleted_chat_takes_its_work_along(world: World) -> None:

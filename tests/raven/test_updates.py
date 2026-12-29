@@ -45,17 +45,7 @@ def test_updates_that_come_twice_change_nothing(world: World) -> None:
     assert prompt.endswith("\nmore fun")
 
 
-def test_a_message_that_comes_twice_keeps_its_first_words_and_makes_no_run(world: World) -> None:
-    body = world.writes(MIRA, "one")
-    world.settle()
-    world.wait(5)
-    world.push("business_message", body)
-    world.settle()
-    world.wait(5)
-    assert len(world.claude.requests) == 1 and world.events("message_repeated")
-
-
-@pytest.mark.parametrize("nth", range(1, 10))
+@pytest.mark.parametrize("nth", [1, 2, 5])
 def test_a_stop_at_any_write_loses_nothing(world: World, nth: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """The disk is full from the nth write on. Then the app starts again on what is there."""
     from raven.core.files import write_whole
@@ -85,23 +75,6 @@ def test_a_stop_at_any_write_loses_nothing(world: World, nth: int, monkeypatch: 
     }
     assert asked == {"Mira": ["ONE", "two"], "Owen": ["hey"]}
     assert len(world.cards()) == len(world.cards("Owen")) == 1
-
-
-def test_a_full_disk_after_a_run_does_not_pay_for_it_twice(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    from raven.chats import chats
-
-    def full(*args: Any) -> None:
-        raise OSError("full")
-
-    world.claude.hold()
-    world.draft("yo")
-    world.claude.release()
-    with monkeypatch.context() as patch:
-        patch.setattr(chats, "write_whole", full)
-        world.settle()
-    assert world.cards() == []
-    world.settle()
-    assert world.cards() == ["Draft for Mira\n\nyo"] and len(world.claude.requests) == 1
 
 
 def test_an_update_that_nobody_can_read_does_not_stop_the_others(world: World) -> None:

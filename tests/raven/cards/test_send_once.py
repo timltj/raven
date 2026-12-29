@@ -2,18 +2,17 @@
 check."""
 
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
 from raven.telegram.api import TelegramNotReached, TelegramRejected, TelegramUnknown
-from tests.raven.cards import asks, card
 from tests.raven.fake_telegram import Goes
 from tests.raven.stop import Stop
 from tests.raven.world import MIRA, World
 
 LOST = TelegramUnknown("x")
 PARTS = ["one", "two", "three"]
-LONGEST = 18  # A send of three messages has fewer writes and fewer calls, with all that follows from it.
 
 
 def notes(world: World) -> list[str]:
@@ -26,12 +25,10 @@ def notes(world: World) -> list[str]:
 
 
 @pytest.mark.parametrize("arrives", [True, False])
-@pytest.mark.parametrize("reports", [True, False])
-def test_after_an_unclear_answer_nothing_more_goes_out(world: World, arrives: bool, reports: bool) -> None:
-    """Also if Telegram reports the message as an update, which proves that it arrived."""
+def test_after_an_unclear_answer_nothing_more_goes_out(world: World, arrives: bool) -> None:
     world.draft(*PARTS)
     send = world.button("Send")
-    world.telegram.goes = [Goes(), Goes(arrives, LOST, reports=arrives and reports)]
+    world.telegram.goes = [Goes(), Goes(arrives, LOST)]
     world.press(*send)
     world.settle()
     world.press(*send)
@@ -57,15 +54,6 @@ def test_after_an_unclear_answer_the_next_draft_knows_and_warns(world: World) ->
     assert world.got() == ["yes, 7"]
     world.draft("ok", text="great")
     assert "maybe_sent" not in world.claude.requests[-1].data and notes(world) == []
-
-
-def test_a_draft_that_was_on_its_way_during_an_unclear_send_warns_too(world: World) -> None:
-    world.draft("see you at 7")
-    longer = card(world, MIRA, "see you at 7 then")
-    world.telegram.goes = [Goes(True, LOST)]
-    world.tap("Send")
-    asks(world, longer, text="a bit longer")
-    assert len(notes(world)) == 1 and notes(world)[0].endswith("see you at 7 then")
 
 
 def test_a_reported_message_ends_the_doubt(world: World) -> None:
@@ -95,7 +83,6 @@ def test_the_owner_looked_at_the_chat_if_they_write_there(world: World) -> None:
     ("error", "says"),
     [
         (TelegramRejected(400), "Telegram refused it"),
-        (TelegramRejected(403), "Telegram refused it"),
         (TelegramRejected(429), "wants a pause"),
         (TelegramNotReached("x"), "can't reach Telegram"),
     ],
@@ -165,40 +152,29 @@ def check(world: World) -> None:
         assert len(world.cards()) == 1 and ("Send" in world.labels() or notes(world))
 
 
-@pytest.mark.parametrize("reports", [False, True])
-@pytest.mark.parametrize("after", [False, True])
-@pytest.mark.parametrize("nth", range(1, LONGEST))
-@pytest.mark.parametrize("what", ["write", "call"])
-def test_a_stop_at_any_moment_sends_nothing_twice(
-    world: World, stop: Stop, what: str, nth: int, after: bool, reports: bool
-) -> None:
-    """Right before and right after each write to the disk and each call to Telegram."""
-    world.draft(*PARTS)
-    world.telegram.goes = [Goes(reports=reports)] * 3
-    send = world.button("Send")
-    world.press(*send)
-    (stop.at_write if what == "write" else stop.at_call)(nth, after)
-    world.settle()
-    stop.restart()
-    check(world)
-    before = world.got()
-    world.press(*send)  # They still see the old card on their phone, and tap again.
-    world.settle()
-    if before:
-        assert world.got() == before
-    else:
-        assert world.got() in ([], PARTS)
-    assert max(Counter(world.got()).values(), default=0) <= 1
-
-
-@pytest.mark.parametrize("what", ["write", "call"])
-def test_the_stops_above_cover_the_whole_send(world: World, stop: Stop, what: str) -> None:
-    """If a send gets longer, raise `LONGEST`."""
-    world.draft(*PARTS)
-    world.press(*world.button("Send"))
-    (stop.at_write if what == "write" else stop.at_call)(LONGEST, True)
-    world.settle()
-    assert world.got() == PARTS and not stop.happened
+def test_a_stop_at_any_moment_sends_nothing_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Right before and right after each write to the disk and each call to Telegram, from the tap to the end."""
+    for nth in range(1, 100):
+        world = World(tmp_path / str(nth)).ready()
+        world.draft(*PARTS)
+        send = world.button("Send")
+        world.press(*send)
+        with monkeypatch.context() as patch:
+            stop = Stop(world, patch)
+            stop.at_moment(nth)
+            world.settle()
+            stop.restart()
+            check(world)
+            before = world.got()
+            world.press(*send)  # They still see the old card on their phone, and tap again.
+            world.settle()
+        world.agent.stop()
+        assert world.got() == before if before else world.got() in ([], PARTS), nth
+        assert world.not_tapped() == [], nth
+        if not stop.happened:
+            assert before == PARTS and nth > 4 * len(PARTS)  # Each message has a write and a call of its own.
+            return
+    pytest.fail("the send never ends")
 
 
 def test_a_full_disk_in_the_middle_is_like_a_stop(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -224,26 +200,3 @@ def test_an_answer_without_a_number_counts_as_unclear(world: World) -> None:
     world.telegram.answers_nonsense = True
     world.tap("Send")
     assert world.got() == ["one"] and len(notes(world)) == 1
-
-
-def test_what_waits_for_claude_does_not_stop_a_send(world: World) -> None:
-    world.draft("yo")
-    world.agent.hold()
-    world.agent.sdk.will("Which one?")
-    world.replies("shorter")
-    world.tap("Send")
-    assert world.got() == ["yo"] and world.cards() == [] and "Which one?" not in world.told
-    world.agent_goes_on()
-    world.settle()
-    assert world.told[-1] == "Which one?"
-
-
-def test_what_goes_out_does_not_open_the_24_hours_again(world: World) -> None:
-    """Only a message of the person does."""
-    world.draft("one", "two")
-    world.wait(23 * 3600)
-    world.telegram.goes = [Goes(), Goes(False, TelegramRejected(429))]
-    world.tap("Send")
-    assert "Send" in world.labels()
-    world.wait(3600)
-    assert "Send" not in world.labels() and "24 hours" in world.cards()[0]

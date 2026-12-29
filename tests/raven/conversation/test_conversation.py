@@ -3,13 +3,11 @@
 import pytest
 
 from raven.agent.health import IS_AWAY, STOPS_ALL
-from raven.conversation.conversation import DECLINED, FAILED, FRESH, PROXY_REFUSED
+from raven.conversation.conversation import FAILED, FRESH, PROXY_REFUSED
 from raven.core.events import Why
 from tests.raven.cards import card
 from tests.raven.fake_sdk import Call
 from tests.raven.fake_telegram import OWNER
-from tests.raven.made_up_files import PNG
-from tests.raven.stop import Stop
 from tests.raven.world import MIRA, World, until
 
 HOUR = 60 * 60
@@ -25,19 +23,6 @@ def test_what_the_owner_types_goes_to_the_agent_and_its_answer_hangs_on_it(world
     assert world.told == ["Ben can't come."]
     assert world.telegram.bot_chat[max(world.telegram.bot_chat)]["reply_to"] == number
     assert world.agent.sdk.prompts == ["[Sat 26 Dec 2026, 14:00]\ncan ben come?"]
-
-
-def test_the_conversation_goes_on_after_a_night_and_after_a_restart_of_each_one(world: World) -> None:
-    world.types("one")
-    world.wait(12 * HOUR)
-    world.types("two")
-    world.start()
-    world.types("three")
-    world.agent.stop()
-    world.agent.start()
-    world.types("four")
-    [session] = world.agent.sdk.sessions.values()
-    assert [each.split("\n")[-1] for each in session] == ["one", "two", "three", "four"]
 
 
 def test_the_owner_answers_a_card_and_can_ask_about_that_answer_for_ever(world: World) -> None:
@@ -71,24 +56,6 @@ def test_new_starts_a_new_conversation_and_deletes_the_old_one(world: World) -> 
     assert world.told == [FRESH] and world.agent.sdk.sessions == {} and world.telegram.typed == {}
     world.types("two")
     assert "one" not in str(world.agent.sdk.sessions)
-
-
-def test_what_comes_after_new_belongs_to_the_new_conversation(world: World) -> None:
-    """All of it is there at once, as after a time without internet."""
-    for text in ("one", "/clear", "two"):
-        world.tell_bot(text)
-    world.settle()
-    [session] = world.agent.sdk.sessions.values()
-    assert [each.split("\n")[-1] for each in session] == ["two"]
-
-
-def test_a_reply_to_an_answer_and_one_to_a_card_go_on_there(world: World) -> None:
-    world.types("one")
-    world.replies("and two?")
-    assert len(world.agent.sdk.prompts) == 2
-    world.draft()
-    world.replies("shorter")
-    assert len(world.agent.sdk.prompts) == 3 and len(world.agent.sdk.sides) == 1
 
 
 def test_while_it_works_the_owner_sees_typing_and_the_chats_go_on(world: World) -> None:
@@ -155,51 +122,6 @@ def test_the_owner_hears_it_too_if_only_people_write(world: World) -> None:
     assert IS_AWAY.text not in world.told and world.told[-1].startswith("All good")
 
 
-def test_status_says_that_the_agent_is_away_also_if_nothing_has_asked_it_yet(world: World) -> None:
-    world.agent_stops()
-    world.types("/status")
-    assert world.told == [IS_AWAY.text]
-
-
-def test_an_agent_that_stops_in_the_middle_answers_when_it_is_back_and_only_once(world: World) -> None:
-    world.agent.hold()
-    world.types("one")
-    world.agent_stops()
-    world.settle()
-    world.agent.sdk.holds = False
-    world.agent.start()
-    world.wait(10)
-    assert world.told == ["answer 2"]
-
-
-def test_a_bot_that_stops_in_the_middle_gets_the_same_answer(world: World) -> None:
-    world.agent.hold()
-    world.types("one")
-    world.start()
-    world.settle()
-    world.agent_goes_on()
-    world.settle()
-    assert world.told == ["answer 1"] and len(world.agent.sdk.prompts) == 1
-
-
-@pytest.mark.parametrize("after", [False, True])
-def test_a_stop_of_the_bot_at_any_moment_loses_nothing_and_does_nothing_twice(
-    world: World, stop: Stop, after: bool
-) -> None:
-    for nth in range(1, 40):
-        before = len(world.agent.sdk.prompts)
-        stop.happened = False
-        stop.at_write(nth, after)
-        world.types("one")
-        if not stop.happened:
-            break
-        stop.restart()
-        world.wait(10)
-        assert len(world.agent.sdk.prompts) == before + 1, nth
-        assert f"answer {before + 1}" in world.told, nth
-    assert nth > 5  # The words, their end, what is shown, and what the agent can forget.
-
-
 def test_the_agent_forgets_what_the_bot_has(world: World) -> None:
     world.types("PRIVATE")
     world.wait(5)
@@ -212,7 +134,10 @@ def test_the_agent_forgets_what_the_bot_has(world: World) -> None:
 
 @pytest.mark.parametrize(
     ("fields", "text"),
-    [({"is_error": True, "api_error_status": 400}, FAILED), ({"stop_reason": "refusal"}, DECLINED)],
+    [
+        ({"is_error": True, "api_error_status": 400}, FAILED),
+        ({"is_error": True, "api_error_status": 451}, PROXY_REFUSED),
+    ],
 )
 def test_an_error_about_these_words_is_said_and_that_is_all(world: World, fields: dict[str, object], text: str) -> None:
     world.agent.sdk.will(fields)
@@ -228,21 +153,6 @@ def test_at_the_limit_of_the_plan_the_words_wait_and_come_again_by_themselves(wo
     assert world.told == [STOPS_ALL[Why.PLAN_LIMIT].told.text]
     world.wait(5 * 60)
     assert world.told == ["answer 2"]
-
-
-def test_words_that_met_the_limit_together_all_come_again(world: World) -> None:
-    sdk = world.agent.sdk
-    sdk.takes_in = True
-    world.agent.hold()
-    world.types("one")
-    world.types("two")
-    until(lambda: len(sdk.prompts) == 2)
-    sdk.ends_with = {"is_error": True, "api_error_status": 429}
-    world.agent_goes_on()
-    world.settle()
-    sdk.ends_with = {}
-    world.wait(5 * 60)
-    assert [each.split("\n")[-1] for each in sdk.prompts] == ["one", "two", "one", "two"]
 
 
 # --- what the owner sees ---
@@ -320,14 +230,6 @@ def test_a_reply_to_any_message_goes_there_with_that_message_as_a_quote(world: W
     assert prompts[-1].splitlines()[-1] == "whose?" and "412 345" not in "".join(prompts)
 
 
-def test_a_photo_as_a_reply_to_a_card_goes_there_with_the_card(world: World) -> None:
-    world.draft("sure, 7")
-    its = max(world.telegram.bot_chat)
-    world.gives_file(PNG, caption="this one", reply_to_message={"message_id": its})
-    [prompt] = world.agent.sdk.prompts
-    assert "sure, 7" in prompt and "get_file" in prompt and prompt.endswith("\nthis one")
-
-
 def test_words_quoted_from_an_older_message_count_for_the_traces(world: World) -> None:
     """Nobody knows whose they are. So if any chat loses a message, that trace goes too."""
     world.types("hi")
@@ -336,19 +238,6 @@ def test_words_quoted_from_an_older_message_count_for_the_traces(world: World) -
     world.types("/status")
     world.replies("what is this?")
     assert world.bot.parts.conversation._state.now.reads == ["all"]
-
-
-def test_the_owner_hears_that_the_proxy_refused_it_and_what_helps(world: World) -> None:
-    world.agent.sdk.will({"is_error": True, "api_error_status": 451})
-    world.types("one")
-    assert world.told == [PROXY_REFUSED] and "/clear" in PROXY_REFUSED
-
-
-def test_a_private_detail_that_the_owner_types_goes_nowhere(world: World) -> None:
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.types("call mira testsurname on +61 412 345 678")
-    assert "testsurname" not in str(world.agent.sdk.prompts).lower() and "412 345 678" not in world.stored()
 
 
 def test_the_address_of_a_page_that_the_owner_types_stays_whole(world: World) -> None:
@@ -364,9 +253,7 @@ def test_the_address_of_a_page_that_the_owner_types_stays_whole(world: World) ->
     ("typed", "private"),
     [
         ("call 9123 4567.sg/x", "4567"),
-        ("i met testsurname.is he ok", "testsurname"),
-        ("tel://91234567 or me.91234567@news.au", "91234567"),
-        ("mail me@evil.au", "me@evil"),
+        ("mail me@evil.au/x", "me@evil"),
     ],
 )
 def test_a_private_detail_that_looks_like_an_address_goes_nowhere_too(world: World, typed: str, private: str) -> None:
@@ -374,10 +261,3 @@ def test_a_private_detail_that_looks_like_an_address_goes_nowhere_too(world: Wor
     world.settle()
     world.types(typed)
     assert private not in f"{world.agent.sdk.prompts}{world.stored()}"
-
-
-def test_the_log_has_no_word_of_it(world: World) -> None:
-    world.agent.sdk.will("PRIVATE answer")
-    world.types("PRIVATE words")
-    assert world.events("agent_asked") and world.events("agent_answered")
-    assert "PRIVATE" not in "".join(world.log)

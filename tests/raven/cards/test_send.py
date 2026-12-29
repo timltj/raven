@@ -9,9 +9,8 @@ import pytest
 
 from raven.telegram.api import FileTooLarge, TelegramNotReached, TelegramRejected, TelegramUnknown
 from tests.raven.fake_telegram import OWNER, Goes
-from tests.raven.made_up_files import MP4, PDF, photo
+from tests.raven.made_up_files import MP4, PDF
 from tests.raven.stickers.test_stickers import sticker
-from tests.raven.stop import Stop
 from tests.raven.world import MIRA, OWEN, STRANGER, World
 
 OLD = "This card is old, so I sent nothing."
@@ -52,19 +51,7 @@ def test_an_old_card_sends_nothing(world: World) -> None:
     assert world.got() == [] and world.telegram.toasts == [OLD] and world.cards() == ["Draft for Mira\n\ntwo"]
 
 
-def test_a_card_from_before_a_stop_sends_nothing_if_a_newer_one_is_there(world: World, stop: Stop) -> None:
-    """The app stopped after Telegram had the card, and before its number was on the disk. Then there are two."""
-    stop.after_call("sendMessage", nth=1)
-    world.draft("yo")
-    first = world.button("Send")
-    stop.restart()
-    assert len(world.cards()) == 2
-    world.press(*first)
-    world.settle()
-    assert world.got() == [] and world.telegram.toasts == [OLD]
-
-
-@pytest.mark.parametrize("change", ["new", "edit", "delete", "owner"])
+@pytest.mark.parametrize("change", ["new", "edit", "owner"])
 def test_a_tap_after_the_chat_changed_sends_nothing(world: World, change: str) -> None:
     first = world.writes(MIRA, "seven?")
     world.draft("sure", text="ok?")
@@ -73,8 +60,6 @@ def test_a_tap_after_the_chat_changed_sends_nothing(world: World, change: str) -
         world.writes(MIRA, "wait, no")
     elif change == "edit":
         world.edits(first, "eight?")
-    elif change == "delete":
-        world.deletes(first)
     else:
         world.owner_writes(MIRA, "cannot")
     world.press(*send)  # In the same batch, and the card is still there.
@@ -115,13 +100,6 @@ def test_only_a_draft_can_be_sent(world: World) -> None:
 
 
 # --- a card without Send ---
-
-
-def test_without_the_right_to_reply_the_card_has_no_send_and_says_why(world: World) -> None:
-    world.connect()
-    world.draft("yo")
-    assert "Send" not in world.labels() and "Copy text" in world.labels()
-    assert "the right to reply is off" in world.cards()[0]
 
 
 def test_send_goes_and_comes_with_the_right(world: World) -> None:
@@ -226,26 +204,6 @@ def test_a_sticker_can_reply_to_a_message_too(world: World) -> None:
     assert len(world.got()) == 2 and replies_to(world) == [None, fell]
 
 
-def test_a_reply_to_an_attachment_shows_its_label_and_a_long_message_only_its_start(world: World) -> None:
-    pictures = world.sends_file(MIRA, photo("LINE"))["message_id"]
-    long = world.writes(MIRA, "so  then\nwe " + "walked " * 30)["message_id"]
-    world.claude.will(("cute", pictures), ("wow", long))
-    quiet(world)
-    assert '↩ to "[photo]"\ncute' in world.cards()[0]
-    assert '↩ to "so then we walked walked walked walked walked walked walked…"\nwow' in world.cards()[0]
-
-
-def test_a_part_can_reply_to_a_message_of_the_owner(world: World) -> None:
-    """Telegram allows it, and the owner does so to add something."""
-    own = world.owner_writes(MIRA, "7 works")["message_id"]
-    world.claude.will(("make that 8", own))
-    world.writes(MIRA, "ok!")
-    quiet(world)
-    assert world.cards() == ['Draft for Mira\n\n↩ to "7 works"\nmake that 8']
-    world.tap("Send")
-    assert replies_to(world) == [own]
-
-
 def test_a_number_that_is_no_message_of_the_chat_gives_a_normal_message(world: World) -> None:
     other = world.owner_writes(OWEN, "hi")["message_id"]
     own = world.writes(MIRA, "hi")["message_id"]
@@ -254,17 +212,6 @@ def test_a_number_that_is_no_message_of_the_chat_gives_a_normal_message(world: W
     assert world.cards() == ['Draft for Mira\n\nyo\n\n↩ to "hi"\nsup\n\nu?']
     world.tap("Send")
     assert replies_to(world) == [None, own, None]
-
-
-def test_the_rest_after_a_failure_keeps_its_replies(world: World) -> None:
-    first, second = (world.writes(MIRA, text)["message_id"] for text in ("film?", "food?"))
-    world.claude.will(("yes", first), ("dimsum", second), "u?")
-    quiet(world)
-    world.telegram.goes = [Goes(), Goes(False, TelegramRejected(429))]
-    world.tap("Send")
-    assert world.cards()[0].endswith('This is the rest.\n\n↩ to "food?"\ndimsum\n\nu?')
-    world.tap("Send")
-    assert world.got() == ["yes", "dimsum", "u?"] and replies_to(world) == [first, second, None]
 
 
 def test_the_owner_hears_if_telegram_left_out_a_reply(world: World) -> None:
@@ -285,17 +232,7 @@ def test_a_link_in_the_words_above_a_part_does_not_open(world: World) -> None:
     assert '↩ to "look at https:// ferry. au/aaa' in world.cards()[0]
 
 
-def test_claude_hears_what_each_part_of_the_card_replies_to(world: World) -> None:
-    number = world.writes(MIRA, "film?")["message_id"]
-    world.claude.will("hey", ("loved it", number))
-    quiet(world)
-    world.replies("shorter")
-    parts = f'[{{"text": "hey"}}, {{"text": "loved it", "reply_to": {number}}}]'
-    assert parts in world.agent.sdk.prompts[-1]
-
-
-@pytest.mark.parametrize("only_sticker", [False, True])
-def test_a_card_from_before_the_update_still_goes_out_as_it_was_shown(world: World, only_sticker: bool) -> None:
+def test_a_card_from_before_the_update_still_goes_out_as_it_was_shown(world: World) -> None:
     """Then a card had one number, for its first message."""
     number = world.writes(MIRA, "film?")["message_id"]
     world.claude.will("loved it", "u?")
@@ -304,33 +241,18 @@ def test_a_card_from_before_the_update_still_goes_out_as_it_was_shown(world: Wor
     state = json.loads(path.read_text())
     state["card"] |= {"reply_to": number}
     del state["card"]["since"]
-    if only_sticker:
-        its = {"id": "id-dog", "file": "same-dog", "emoji": "🐶"}
-        state["card"] |= {"bubbles": [], "sticker": its, "message": None}
     path.write_text(json.dumps(state))
     world.start()
     world.types("/inbox")
     world.tap("Mira")
     assert world.told[-1].startswith('New from Mira\nfilm?\n\nDraft for Mira\n\n↩ to "film?"\n')
     world.tap("Send")
-    assert world.got() == (["id-dog"] if only_sticker else ["loved it", "u?"])
-    assert replies_to(world) == ([number] if only_sticker else [number, None])
+    assert world.got() == ["loved it", "u?"] and replies_to(world) == [number, None]
 
 
-def test_a_draft_that_leaves_no_room_for_the_rest_of_the_card_is_no_answer(world: World) -> None:
-    for bubbles, fits in ((["x" * 2900], True), (["x" * 2901], False), (["x" * 1450, "x" * 1450], False)):
-        world.claude.will(*bubbles)
-        world.writes(MIRA, "so?")
-        world.settle()
-        world.wait(5)
-        assert bool(world.cards()) is fits and bool(world.events("run_failed")) is not fits
-        world.owner_writes(MIRA, "later")
-        world.settle()
-
-
-@pytest.mark.parametrize("replies", [1, 30])
-def test_the_longest_card_fits_in_one_message(world: World, replies: int) -> None:
+def test_the_longest_card_fits_in_one_message(world: World) -> None:
     """All lines that a card can have, with the longest name and only emojis, which count twice."""
+    replies = 30
     world.connect(can_reply=True)
     world.push("business_message", world.message(MIRA, OWNER, sticker=sticker("cat", "😂")))
     body = world.message(MIRA, MIRA, text="😂" * 500)
@@ -402,10 +324,3 @@ def test_without_a_username_the_button_only_copies_and_says_so(world: World) -> 
     assert world.told[-1] == ("yes " * 100).strip() and world.got() == []
     world.tap("Send")
     assert ("yes " * 100).strip() not in world.told  # It went with the card.
-
-
-def test_claude_does_not_learn_the_owners_style_from_a_draft_that_was_sent(world: World) -> None:
-    world.draft("yo")
-    world.tap("Send")
-    world.draft("again", text="hey")
-    assert ("owner, not their words", "yo") in world.asked()

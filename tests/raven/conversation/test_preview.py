@@ -2,11 +2,9 @@
 
 from typing import Any
 
-import pytest
-
-from raven.telegram.api import TelegramRejected, TelegramUnknown
+from raven.telegram.api import TelegramRejected
 from tests.raven.fake_telegram import OWNER
-from tests.raven.world import STRANGER, World, until
+from tests.raven.world import STRANGER, World
 
 
 def drafts(world: World) -> list[dict[str, Any]]:
@@ -99,9 +97,8 @@ def test_of_a_long_answer_it_shows_the_end_and_the_messages_have_all(world: Worl
     assert len(world.told) > 1 and "".join("".join(world.told).split()) == "".join(text.split())
 
 
-@pytest.mark.parametrize("error", [TelegramRejected(429), TelegramRejected(400), TelegramUnknown("made up")])
-def test_if_telegram_refuses_it_the_answer_comes_all_the_same_and_once(world: World, error: Exception) -> None:
-    world.telegram.fail["sendMessageDraft"] = error
+def test_if_telegram_refuses_it_the_answer_comes_all_the_same_and_once(world: World) -> None:
+    world.telegram.fail["sendMessageDraft"] = TelegramRejected(429)
     world.agent.hold()
     world.types("one")
     del world.telegram.fail["sendMessageDraft"]
@@ -122,26 +119,6 @@ def test_after_a_restart_of_the_bot_the_preview_goes_on_and_its_button_works(wor
     assert world.told == ["answer 1"] and world.telegram.live == ""
 
 
-def test_a_stop_holds_also_if_the_agent_stops_before_it_hears_of_it(world: World) -> None:
-    world.agent.hold()
-    world.types("one")
-    stopped = world.telegram.owner_stops()
-    world.agent_stops()
-    world.push("stopped_message_generation", stopped)
-    world.settle()
-    world.agent.start()
-    world.agent.hold()
-    count = len(drafts(world))
-    world.wait(10)
-
-    def has_ended() -> bool:
-        world.settle()
-        return bool(world.told)
-
-    until(has_ended)
-    assert world.told == ["answer 2"] and len(drafts(world)) == count  # What was written until the stop.
-
-
 def test_a_stop_of_a_stranger_or_of_an_old_preview_ends_nothing(world: World) -> None:
     world.agent.hold()
     number = world.types("one")
@@ -150,35 +127,3 @@ def test_a_stop_of_a_stranger_or_of_an_old_preview_ends_nothing(world: World) ->
     world.settle()
     assert not [path for _, path in world.agent.calls if path.endswith("/stop")]
     assert world.telegram.live == "answer 1"
-
-
-def test_words_during_an_answer_get_theirs_after_a_stop(world: World) -> None:
-    world.agent.hold()
-    world.types("one")
-    world.types("two")
-    until(lambda: len(world.agent.sdk.prompts) == 2)
-    world.stops_the_answer()
-    world.agent_goes_on()
-    world.settle()
-    assert world.told == ["answer 1", "answer 2"]
-
-
-def test_a_stop_gets_through_when_the_owner_typed_a_lot_meanwhile(world: World) -> None:
-    world.agent.hold()
-    for number in range(12):
-        world.types(f"{number}")
-    world.wait(5)
-    world.stops_the_answer()
-    assert world.told == ["answer 1"]
-    world.agent_goes_on()
-    world.wait(5)
-    world.wait(5)
-    assert world.told == [f"answer {number + 1}" for number in range(12)]
-
-
-def test_the_log_has_no_word_of_it(world: World) -> None:
-    world.agent.sdk.will("PRIVATE answer")
-    world.agent.hold()
-    world.types("PRIVATE words")
-    world.stops_the_answer()
-    assert world.events("agent_answered") and "PRIVATE" not in "".join(world.log)

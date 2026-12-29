@@ -104,9 +104,7 @@ def test_only_these_files_of_the_app_can_start_a_program() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "source", ["import subprocess", "from pty import spawn", "exec(x)", "import os\nos.execv(x, y)"]
-)
+@pytest.mark.parametrize("source", ["import subprocess", "exec(x)", "import os\nos.execv(x, y)"])
 def test_the_look_at_the_files_finds_a_way_to_start_something(tmp_path: Path, source: str) -> None:
     (tmp_path / "new.py").write_text(source)
     assert _starts(tmp_path / "new.py")

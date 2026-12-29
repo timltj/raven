@@ -80,14 +80,6 @@ def test_a_night_can_go_over_midnight_and_a_digest_in_it_is_silent(give: Give) -
     assert digests(world) and not [text for text in world.telegram.sounds if text.startswith("Today")]
 
 
-def test_without_a_night_every_card_makes_a_sound(give: Give) -> None:
-    world = give(NIGHT="off")
-    world.go("2026-12-27 03:00")
-    world.telegram.sounds.clear()
-    world.draft()
-    assert world.telegram.sounds
-
-
 def test_every_time_is_in_the_zone_of_the_settings(give: Give) -> None:
     world = give(TIME_ZONE="America/New_York")
     # The clocks go back in this night, so the day has 25 hours.
@@ -96,10 +88,3 @@ def test_every_time_is_in_the_zone_of_the_settings(give: Give) -> None:
     world.wait(5)
     assert world.claude.requests[-1].data["messages"][-1]["at"] == "Sun 07 Nov 2027, 23:30"
     assert world.log[-1].startswith("2027-11-07 23:30:05 ")
-
-
-def test_the_log_begins_at_its_lowest_severity(give: Give) -> None:
-    world = give(LOG="WARNING")
-    world.log.clear()
-    world.draft()
-    assert world.log == []

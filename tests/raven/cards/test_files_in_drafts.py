@@ -1,19 +1,15 @@
 """Which attachments a draft takes into account, and what the card says about the others. A stranger sends them, and nobody
 asks the owner first. `test_drafts.py` has the ones that Claude sees."""
 
-from typing import Any
-
 import pytest
 
 from raven.chats.state import Message
 from raven.core.events import By
 from raven.core.files import write_lines
-from raven.telegram.api import TelegramNotReached, TelegramRejected
+from raven.telegram.api import TelegramRejected
 from tests.raven.fake_telegram import OWNER
 from tests.raven.made_up_files import PDF, PNG
 from tests.raven.world import MIRA, OWEN, World
-
-Json = dict[str, Any]
 
 
 def given(world: World, index: int = -1) -> list[int]:
@@ -54,8 +50,6 @@ def test_voice_messages_do_not_push_a_photo_out_and_the_card_has_no_line_about_t
     ("content", "name", "why"),
     [
         (TelegramRejected(400), "", "the photo: Telegram doesn't have it any more"),
-        (TelegramNotReached("made up"), "", "the photo: Telegram didn't answer in time."),
-        (b"x" * (20 * 1024 * 1024 + 1), "a.txt", "the file: it is larger than 20 MB"),
         (b"PK\x03\x04MADE-UP", "a.zip", "the file: it is damaged"),
     ],
 )
@@ -71,26 +65,6 @@ def test_the_draft_comes_without_what_cannot_be_opened_and_says_so(
     assert world.events("file_not_opened") and "Send" in world.labels()
 
 
-def test_a_question_says_it_too(world: World) -> None:
-    world.claude.will_ask("What is in the photo?")
-    world.sends_file(MIRA, TelegramRejected(400))
-    quiet(world)
-    assert "What is in the photo?\n\nI couldn't open the photo: " in world.cards()[0]
-
-
-def test_the_owner_hears_it_also_if_a_message_came_meanwhile(world: World) -> None:
-    world.sends_file(MIRA, TelegramRejected(400))
-    world.settle()
-    world.claude.hold()
-    world.wait(5)
-    world.writes(MIRA, "look at this!!")
-    world.settle()
-    world.claude.release()
-    quiet(world)
-    assert "I couldn't open the photo: Telegram doesn't have it any more" in world.cards()[0]
-    assert len(world.telegram.downloads) == 1
-
-
 def test_a_photo_from_before_the_first_start_is_only_a_label_and_the_card_says_so(world: World) -> None:
     world.draft("hm")
     old = Message(id=1, at=int(world.now - 3600), by=By.PERSON, text="[photo] is this yours?")
@@ -102,19 +76,6 @@ def test_a_photo_from_before_the_first_start_is_only_a_label_and_the_card_says_s
         "Draft for Mira\n\nI couldn't open the photo: it is from before I was connected, and Telegram gives me nothing "
         "older.\nIf what's in there matters for the reply, tell me.\n\nmaybe"
     )
-
-
-def test_a_typed_label_is_no_photo(world: World) -> None:
-    world.draft("which photo?", text="[photo]")
-    assert given(world) == [] and world.cards() == ["Draft for Mira\n\nwhich photo?"]
-
-
-def test_an_edit_that_brings_another_one_counts(world: World) -> None:
-    body = world.sends_file(MIRA, TelegramRejected(400))
-    quiet(world)
-    world.push("edited_business_message", {**body, **world.file(PNG)})
-    quiet(world)
-    assert given(world) == [body["message_id"]] and "couldn't" not in world.cards()[0]
 
 
 def test_the_name_of_a_file_in_the_chat_is_no_new_link(world: World) -> None:

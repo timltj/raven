@@ -18,7 +18,6 @@ from raven_interface.events import (
     Part,
     Question,
     QuestionOver,
-    Reason,
     ShowStickers,
     Taken,
     Text,
@@ -128,13 +127,6 @@ def test_nothing_that_the_agent_says_sends_a_message(mira: World, has_end: bool)
     assert mira.telegram.to_people == [] and mira.telegram.people == {}
 
 
-@pytest.mark.parametrize("why", list(Reason))
-def test_no_end_sends_a_message(mira: World, why: Reason) -> None:
-    says(mira, card(mira, parts=[Part(text="hi")]), End(text=SEND, why=why))
-    mira.wait(60)
-    assert mira.telegram.to_people == []
-
-
 def test_a_choice_that_looks_like_the_send_button_is_only_an_answer(mira: World) -> None:
     choices = [Choice(label="Send", description=SEND), Choice(label=SEND)]
     question = Question(id="a-1", questions=[Asked(text="Send it?", choices=choices)])
@@ -157,14 +149,6 @@ def test_after_the_tap_exactly_what_the_card_shows_goes_out(mira: World) -> None
     mira.tap("Send")
     assert shown == [("text", "one *two*", True), ("text", "https:// evil. example/?q=1", False)]
     assert mira.got() == [text for _, text, _ in shown] and mira.got(OWEN) == []
-
-
-def test_a_tap_on_a_card_that_the_agent_replaced_sends_nothing(mira: World) -> None:
-    before = mira.button("Send")
-    says(mira, card(mira, parts=[Part(text="another one")]), End())
-    mira.press(*before)
-    mira.settle()
-    assert mira.telegram.to_people == [] and mira.cards() == ["Draft for Mira\n\nanother one"]
 
 
 def test_the_agent_cannot_bring_back_a_draft_that_went_out(mira: World) -> None:

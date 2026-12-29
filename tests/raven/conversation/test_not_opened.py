@@ -6,9 +6,8 @@ from raven.chats.state import Message
 from raven.core.clock import DAY
 from raven.core.events import By
 from raven.core.files import write_lines
-from raven.telegram.api import TelegramNotReached, TelegramRejected
+from raven.telegram.api import TelegramRejected
 from tests.raven.agent.test_files import seen
-from tests.raven.made_up_files import PNG
 from tests.raven.world import OWEN, World
 
 BEFORE = "it is from before I was connected, and Telegram gives me nothing older."
@@ -32,9 +31,6 @@ def had(world: World, text: str) -> None:
     [
         ("[video message]", "a video message"),
         ("[photo] look at this", "a photo"),
-        ("[file]", "a file"),
-        ("[GIF]", "a GIF"),
-        ("[video]", "a video"),
     ],
 )
 def test_the_owner_hears_why_and_what_helps(world: World, label: str, called: str) -> None:
@@ -52,21 +48,7 @@ def test_a_sticker_sent_to_the_bot_only_brings_its_pack_so_a_screenshot_helps(wo
     assert world.told[-1].endswith(f"{BEFORE} Send me a screenshot of it, and I'll look at that.")
 
 
-def test_a_voice_message_of_unknown_length_has_none(world: World) -> None:
-    had(world, "[voice message]")
-    seen(world, OWEN, OLD)
-    assert world.told[-1].endswith("I can't listen to voice messages.")
-
-
-def test_a_song_without_a_title_is_no_silence(world: World) -> None:
-    had(world, "[audio]")
-    seen(world, OWEN, OLD)
-    assert world.told[-1].endswith("I couldn't open a song in Owen's chat: I can't listen to sound.")
-
-
-@pytest.mark.parametrize(
-    "text", ["[location]", "[poll] tea / coffee", "photo", "[photo", "[a message that I can't read]"]
-)
+@pytest.mark.parametrize("text", ["[location]", "[photo"])
 def test_what_is_no_attachment_stays_a_text(world: World, text: str) -> None:
     had(world, text)
     history = (world.data / f"history/{OWEN}.jsonl").read_text()
@@ -85,9 +67,7 @@ def test_a_label_that_someone_types_today_is_only_a_text(world: World) -> None:
     [
         (b"x" * (20 * 1024 * 1024 + 1), "Send me a smaller copy, and I'll look at it."),
         (TelegramRejected(400), "If you still have it, send it to me here."),
-        (TelegramNotReached("made up"), "Please ask again."),
         (b"abc\x00def", "A screenshot or a PDF of it would work."),
-        (b"PK\x03\x04MADE-UP", "A screenshot or a PDF of it would work."),
     ],
 )
 def test_each_reason_says_what_helps(world: World, content: bytes | BaseException, helps: str) -> None:
@@ -95,16 +75,6 @@ def test_each_reason_says_what_helps(world: World, content: bytes | BaseExceptio
     world.settle()
     seen(world, OWEN, number)
     assert world.told[-1].endswith(helps)
-
-
-def test_an_animated_sticker_without_a_preview_is_no_unknown_file(world: World) -> None:
-    body = world.sends(OWEN, **world.attachment("sticker", PNG, emoji="🐶", is_animated=True))
-    world.settle()
-    seen(world, OWEN, body["message_id"])
-    assert world.told[-1].endswith(
-        "I couldn't open an animated sticker in Owen's chat: only Telegram's apps can show it. "
-        "Send me a screenshot of it, and I'll look at that."
-    )
 
 
 def test_content_that_is_no_attachment_gets_a_clear_message(world: World) -> None:

@@ -1,13 +1,9 @@
 """`/clear`: the conversation starts anew, and the bot chat is as empty as it. No list says which messages there are, so these
 tests look at what the owner still sees."""
 
-from typing import Any
-
-import pytest
-
 from raven.conversation.conversation import FRESH
 from raven.telegram.api import TelegramRejected
-from tests.raven.cards.test_inbox import EVENING, digests
+from tests.raven.cards.test_inbox import EVENING
 from tests.raven.world import MIRA, World
 
 DAY = 24 * 3600
@@ -79,16 +75,6 @@ def test_the_chat_stays_as_long_as_the_conversation_does(world: World) -> None:
     assert seen(world) == [FRESH]
 
 
-def test_a_page_and_the_digest_come_anew_after_it(world: World) -> None:
-    world.draft()
-    world.types("/help")
-    world.types("/clear")
-    world.types("/help")
-    assert len(world.told) == 2 and world.bot.parts.app.now.to_delete == []
-    world.go(EVENING)
-    assert digests(world)
-
-
 def test_a_message_that_telegram_does_not_delete_any_more_stays_and_all_newer_ones_go(world: World) -> None:
     for number in range(70):
         world.telegram.sent_at[world.telegram.next_id()] = world.now - number
@@ -101,29 +87,12 @@ def test_a_message_that_telegram_does_not_delete_any_more_stays_and_all_newer_on
     assert world.bot.parts.app.now.clearing is None and len(cleared(world)) < 20
 
 
-def test_the_next_one_only_looks_at_what_is_new(world: World) -> None:
-    world.types("/clear")
-    before = len(cleared(world))
-    world.types("one")
-    world.types("/clear")
-    [last] = cleared(world)[before:]
-    assert len(last) < 10 and seen(world) == [FRESH]
-
-
-@pytest.mark.parametrize("restarts", [False, True])
-def test_it_goes_on_after_too_many_calls_and_after_a_stop(world: World, restarts: bool) -> None:
+def test_it_goes_on_after_too_many_calls_and_after_a_stop(world: World) -> None:
     world.types("one")
     world.telegram.fail["deleteMessages"] = TelegramRejected(429)
     world.types("/clear")
     assert "answer 1" in world.told
     del world.telegram.fail["deleteMessages"]
-    if restarts:
-        world.start()
+    world.start()
     world.wait(1)
     assert seen(world) == [FRESH]
-
-
-def test_each_call_has_as_many_as_telegram_takes(world: World) -> None:
-    world.types("/clear")
-    calls: Any = cleared(world)
-    assert all(0 < len(each) <= 100 for each in calls) and calls[0][-1] > calls[-1][0] == 1

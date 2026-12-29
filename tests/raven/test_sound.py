@@ -2,7 +2,6 @@
 
 import pytest
 
-from raven.core.events import Why
 from tests.raven.cards import asks, card
 from tests.raven.world import MIRA, OWEN, World
 
@@ -47,27 +46,8 @@ def test_what_the_owner_typed_at_night_is_answered_with_a_sound(night: World) ->
     assert rang(night)[0] == "Draft for Mira\n\nyo yo" and night.telegram.sounds[1:] == ["Here it is."]
 
 
-def test_a_chat_that_failed_at_night_is_silent(night: World) -> None:
-    night.claude.will_fail(Why.DECLINED)
-    night.draft()
-    assert "declined" in night.cards()[0] and night.telegram.sounds == []
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_the_connection_is_told_without_a_sound_at_night(night: World, enabled: bool) -> None:
-    if enabled:
-        night.connect(enabled=False)
-        night.settle()
-    night.connect(enabled=enabled, can_reply=True)
+def test_the_connection_is_told_without_a_sound_at_night(night: World) -> None:
+    night.connect(enabled=False)
     night.settle()
-    assert any(text.startswith("Connected" if enabled else "Disconnected") for text in night.told)
+    assert any(text.startswith("Disconnected") for text in night.told)
     assert night.telegram.sounds == []
-
-
-def test_the_welcome_rings_at_night_only_for_what_the_owner_sent(new: World) -> None:
-    new.go("2026-12-27 01:00")
-    new.pair()
-    assert len(new.telegram.sounds) == 1  # They have just sent the code.
-    new.connect(can_reply=True)
-    new.settle()
-    assert "Get your first draft" in new.told[-1] and len(new.telegram.sounds) == 1

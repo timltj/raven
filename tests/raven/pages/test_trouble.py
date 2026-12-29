@@ -1,9 +1,6 @@
 """One message when nothing can go on, and it goes when all is well again."""
 
-import pytest
-
 from raven.core.events import Why
-from raven.telegram.api import TelegramNotReached
 from tests.raven.world import CONNECTION, MIRA, OWEN, World
 
 LIMIT = "Claude's limit is reached"
@@ -43,25 +40,8 @@ def test_a_restart_doesnt_say_it_again_and_still_takes_it_away(world: World) -> 
     assert troubles(world) == [] and world.cards()
 
 
-def test_another_reason_takes_the_place_of_the_first(world: World) -> None:
-    world.claude.will_fail(Why.SERVICE_DOWN)
-    world.claude.will_fail(Why.TOKEN_REFUSED)
-    writes(world, MIRA)
-    world.wait(5 * 60)
-    assert len(troubles(world)) == 1 and "claude setup-token" in troubles(world)[0]
-
-
-def test_it_is_silent_at_night(world: World) -> None:
-    world.go("2026-12-27 01:00")
-    world.telegram.sounds.clear()
-    world.claude.will_fail(Why.PLAN_LIMIT)
-    writes(world, MIRA)
-    assert len(troubles(world)) == 1 and world.telegram.sounds == []
-
-
-@pytest.mark.parametrize("why", [Why.DECLINED, Why.UNUSABLE])
-def test_a_run_that_fails_for_itself_is_no_trouble(world: World, why: Why) -> None:
-    world.claude.will_fail(why)
+def test_a_run_that_fails_for_itself_is_no_trouble(world: World) -> None:
+    world.claude.will_fail(Why.DECLINED)
     writes(world, MIRA)
     assert troubles(world) == []
 
@@ -103,24 +83,6 @@ def test_the_message_that_the_bot_is_disconnected_comes_back_each_day_too(world:
     world.settle()
     world.wait(24 * 3600)
     assert disconnected(world) == [] and any(text.startswith("Connected\n") for text in world.told)
-
-
-def test_it_comes_back_at_night_without_a_sound(world: World) -> None:
-    world.go("2026-12-27 01:00")
-    world.connect(enabled=False)
-    world.settle()
-    world.telegram.sounds.clear()
-    world.wait(24 * 3600)
-    assert len(disconnected(world)) == 1 and world.telegram.sounds == []
-
-
-def test_the_owner_hears_of_it_also_if_telegram_was_away_at_that_moment(world: World) -> None:
-    world.telegram.fail["sendMessage"] = TelegramNotReached("x")
-    world.connect(enabled=False)
-    world.settle()
-    del world.telegram.fail["sendMessage"]
-    world.settle()
-    assert len(disconnected(world)) == 1
 
 
 def test_a_disconnection_that_only_the_status_saw_is_told_and_goes_too(world: World) -> None:

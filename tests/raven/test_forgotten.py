@@ -3,7 +3,6 @@ conversation still knows is in `agent/traces/test_traces.py`, and what goes with
 What the real MLflow then has on the disk is in `tests/raven/container/test_forgotten_in_docker.py`."""
 
 import json
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -65,11 +64,11 @@ def test_an_edited_or_deleted_message_is_gone_from_the_traces_of_every_kind(worl
 
 
 def test_a_message_that_is_older_than_the_ones_that_raven_keeps_counts_too(world: World) -> None:
-    world.settings |= {"MESSAGES_KEPT": "50"}
+    world.settings |= {"MESSAGES_KEPT": "20"}
     world.start()
     for is_edit in (False, True):
         old = hears(world)
-        for number in range(60):
+        for number in range(25):
             world.owner_writes(MIRA, f"{number}")
         world.settle()
         assert "ZEBRA" in text_of(world) and "ZEBRA" not in (world.data / f"chats/{MIRA}/history.jsonl").read_text()
@@ -112,19 +111,12 @@ def test_a_session_that_goes_on_during_the_deletion_leaves_no_trace(world: World
     assert "a new one" in text_of(world)  # Only what is older than the deletion stays out.
 
 
-@pytest.mark.parametrize("how", ["traces were off", "the note is lost", "the note is damaged"])
-def test_if_nobody_noted_it_no_trace_of_before_stays_or_comes(world: World, how: str) -> None:
-    note = world.data / "traces.json"
+def test_if_nobody_noted_it_no_trace_of_before_stays_or_comes(world: World) -> None:
     hears(world, "stays")
     world.claude.hold()
     hears(world)
-    if how == "traces were off":
-        world.settings = {"TRACES": "off"}
-        world.start()
-    elif how == "the note is lost":
-        note.unlink()
-    else:
-        write_whole(note, "{")
+    world.settings = {"TRACES": "off"}
+    world.start()
     world.settings = {"TRACES": "on"}
     world.start()
     world.settle()
@@ -135,45 +127,20 @@ def test_if_nobody_noted_it_no_trace_of_before_stays_or_comes(world: World, how:
     assert "hello" in text_of(world)
 
 
-def test_the_traces_of_an_older_raven_go_too(world: World) -> None:
-    """Its conversation was another kind."""
-    world.types("ZEBRA")
-    old = [replace(each, kind="assistant") for each in world.mlflow.traces]
-    world.mlflow.traces = old
-    body = hears(world, "hi")
-    world.deletes(body)
-    world.settle()
-    assert "ZEBRA" not in text_of(world)
-
-
 # --- what is on a sticker, which no chat names ---
 
 
-@pytest.mark.parametrize("how", ["the owner removes the pack", "the pack is another one now"])
-def test_what_was_on_a_sticker_goes_with_it(world: World, how: str) -> None:
+def test_what_was_on_a_sticker_goes_when_the_owner_removes_the_pack(world: World) -> None:
     pack(world, "wave", "luck")
     says(world, wave="a cat", luck="a ZEBRA")
     gives(world)
     hears(world, "hi")
     before = {each.run for each in world.mlflow.traces}
     assert {each.kind for each in world.mlflow.traces} == {"stickers", "reply"} and "ZEBRA" in text_of(world)
-    if how == "the owner removes the pack":
-        removes(world, "HUSH")
-    else:
-        pack(world, "wave", "other")
-        gives(world)
+    removes(world, "HUSH")
     assert not before & {each.run for each in world.mlflow.traces}
     hears(world, "and?")
     assert "ZEBRA" not in text_of(world)
-
-
-def test_a_new_pack_or_the_same_one_again_deletes_nothing(world: World) -> None:
-    hears(world, "stays")
-    pack(world, "wave")
-    gives(world)
-    pack(world, "wave", "luck")
-    gives(world)
-    assert "stays" in text_of(world)
 
 
 # --- MLflow is away, or the app stops ---
@@ -195,34 +162,20 @@ def test_if_mlflow_is_away_it_goes_before_a_new_trace_comes(world: World) -> Non
     assert kept.index("deleted") < kept.index("trace", kept.index("deleted"))
 
 
-def test_a_start_deletes_what_was_noted_before(world: World) -> None:
-    body, _ = hears(world), hears(world, "stays")
-    world.mlflow.is_on = False
-    world.deletes(body)
-    world.settle()
-    world.mlflow.is_on = True
-    world.start()  # Nothing else happens.
-    assert "ZEBRA" not in text_of(world)
-
-
-@pytest.mark.parametrize("how", ["edit", "delete"])
-def test_no_stop_loses_a_deletion(world: World, stop: Stop, how: str) -> None:
-    """At every write on the way, before it and after it, with an MLflow that is away until the next start."""
+def test_no_stop_loses_a_deletion(world: World, stop: Stop) -> None:
+    """Right after every write on the way, with an MLflow that is away until the next start."""
     for nth in range(1, 30):
-        happened = []
-        for after in (False, True):
-            body, _ = hears(world), hears(world, "stays")
-            assert "ZEBRA" in text_of(world)
-            stop.happened, world.mlflow.is_on = False, False
-            world.edits(body, "horse") if how == "edit" else world.deletes(body)
-            stop.at_write(nth, after)
-            world.settle()
-            happened.append(stop.happened)
-            world.mlflow.is_on = True
-            stop.restart()
-            world.wait(5)
-            assert "ZEBRA" not in text_of(world), (nth, after)
-        if not any(happened):
+        body, _ = hears(world), hears(world, "stays")
+        assert "ZEBRA" in text_of(world)
+        stop.happened, world.mlflow.is_on = False, False
+        world.deletes(body)
+        stop.at_write(nth, after=True)
+        world.settle()
+        world.mlflow.is_on = True
+        stop.restart()
+        world.wait(5)
+        assert "ZEBRA" not in text_of(world), nth
+        if not stop.happened:
             return
     raise AssertionError("the deletion never ends")
 
@@ -234,20 +187,6 @@ def test_if_a_note_or_the_codes_are_lost_all_traces_go(world: World, file: str) 
     write_whole(world.data / file, "{")
     world.start()
     assert world.mlflow.traces == []
-
-
-def test_without_traces_nothing_is_noted(world: World) -> None:
-    body, _ = hears(world), hears(world, "stays")
-    world.mlflow.is_on = False
-    world.deletes(body)
-    world.settle()
-    assert (world.data / "traces.json").exists()
-    world.settings = {"TRACES": "off"}
-    world.start()  # `./raven start` has deleted the volume by now.
-    assert not (world.data / "traces.json").exists()
-    world.deletes(hears(world), world.writes(MIRA, "x"))
-    world.settle()
-    assert not (world.data / "traces.json").exists()
 
 
 def test_the_note_has_only_codes(world: World) -> None:

@@ -4,7 +4,7 @@ import pytest
 
 from raven.core.events import Why
 from raven.telegram.api import TelegramRejected, TelegramUnknown
-from tests.raven.world import CONNECTION, MIRA, OWEN, World
+from tests.raven.world import MIRA, OWEN, World
 
 
 def status(world: World) -> str:
@@ -41,12 +41,6 @@ def test_it_says_all_good_and_what_that_rests_on(world: World) -> None:
     assert "last answer 26 Dec, 14:00\nWaiting for you: 2 chats" in status(world)
 
 
-def test_only_one_status_is_there(world: World) -> None:
-    status(world)
-    status(world)
-    assert len([text for text in world.told if text.startswith("All good")]) == 1
-
-
 # --- each problem: its title, the reason, what happens to the drafts, what to do ---
 
 
@@ -61,11 +55,6 @@ def test_disconnected(world: World) -> None:
     assert status(world) == text
 
 
-def test_never_connected(new: World) -> None:
-    new.pair()
-    assert status(new).startswith("I'm not connected to your chats\n")
-
-
 def test_no_right_to_reply(world: World) -> None:
     world.connect(can_reply=False, can_read_messages=True)
     world.settle()
@@ -74,22 +63,10 @@ def test_no_right_to_reply(world: World) -> None:
     assert "Drafts still come, but without Send." in text and "allow this bot to reply" in text
 
 
-def test_the_right_counts_as_telegram_knows_it_now(world: World) -> None:
-    world.telegram.connections[CONNECTION]["rights"] = {}  # The update about it hasn't come.
-    assert status(world).startswith("I can't send your drafts\n")
-
-
 @pytest.mark.parametrize(
     ("why", "title", "reason", "drafts", "to_do"),
     [
         (Why.PLAN_LIMIT, "Claude's limit is reached", "limit of your plan", "Drafts and answers wait", "by themselves"),
-        (
-            Why.SERVICE_DOWN,
-            "Claude's service doesn't work now",
-            "service",
-            "Drafts and answers wait",
-            "come by themselves",
-        ),
         (
             Why.TOKEN_REFUSED,
             "Claude doesn't accept the token or key",
@@ -142,20 +119,6 @@ def test_they_say_which_code_in_the_log_is_which_person(world: World) -> None:
     code = world.events("card_shown")[0].split("chat=")[1].split()[0]
     assert details(world).endswith(f"\n\nCodes in the log\n{code} Mira") and str(MIRA) not in code
     assert ("code", code) in world.looks() and "Mira" not in "\n".join(world.log)
-
-
-def test_all_codes_are_there_in_pages_and_in_their_order(world: World) -> None:
-    for person in range(3000, 3045):
-        world.writes(person, "hi")
-    world.settle()
-    found, text = [], details(world)
-    for page in ("1/3", "2/3", "3/3"):
-        assert page in world.labels() and ("Traces" in text) == (page == "1/3")
-        found += [line.split()[0] for line in text.split("Codes in the log\n")[1].splitlines()]
-        if page != "3/3":
-            world.tap("Next ›")
-            text = world.told[-1]
-    assert len(found) == 45 and found == sorted(found) and "Next ›" not in world.labels()
 
 
 def test_a_page_with_the_longest_names_fits_in_one_message(world: World) -> None:

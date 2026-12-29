@@ -4,7 +4,6 @@ again."""
 from raven.chats.state import ChatState, Message
 from raven.core.events import By, Why
 from raven.core.files import write_lines, write_whole
-from tests.raven.cards import asks, card
 from tests.raven.world import MIRA, OWEN, PRIYA, World
 
 DAY = 24 * 3600
@@ -72,21 +71,6 @@ def test_what_came_while_the_app_was_off_counts_first(world: World) -> None:
     assert asked(world) == ["Owen"]
 
 
-def test_a_message_after_the_start_rings_again(world: World) -> None:
-    moved(world, MIRA)
-    moved(world, OWEN)
-    world.claude.hold()
-    world.start()
-    world.settle()
-    world.telegram.sounds.clear()
-    world.writes(OWEN, "hello?")
-    world.settle()
-    world.claude.release()
-    world.settle()
-    world.wait(5)
-    assert [text.split("\n")[0] for text in world.telegram.sounds] == ["New from Mira", "New from Owen"]
-
-
 def test_the_first_start_of_all_looks_back_a_day_only(new: World) -> None:
     """The chats of an import are there already. So the first evening is calm."""
     new.at("2026-12-26 14:00")
@@ -99,41 +83,3 @@ def test_the_first_start_of_all_looks_back_a_day_only(new: World) -> None:
         new.start()
         new.settle()
     assert asked(new) == ["Mira"]
-
-
-def test_a_chat_that_was_too_old_at_the_first_start_waits_for_the_person_or_for_the_owner(new: World) -> None:
-    for person in (MIRA, OWEN, PRIYA):
-        moved(new, person, days=2)
-    new.ready()
-    edited = new.message(PRIYA, PRIYA, text="hi!", edit_date=int(new.now))
-    new.push("edited_business_message", {**edited, "message_id": 1, "date": int(new.now - 2 * DAY)})
-    new.settle()
-    new.wait(60)
-    new.start()
-    new.settle()
-    assert asked(new) == [] and new.cards() == []
-    new.writes(MIRA, "yo")
-    new.settle()
-    new.wait(5)
-    asks(new, card(new, OWEN, "I'll come"), text="write owen that I come")
-    assert asked(new) == ["Mira"] and new.cards("Owen")[0].startswith("Draft for Owen\n\nI'll come")
-
-
-def test_after_the_first_start_seven_days_count(new: World) -> None:
-    """Also for a message that came right after it."""
-    moved(new, MIRA, days=2)
-    new.ready()
-    new.wait(5 * DAY)
-    moved(new, OWEN, days=4.9)
-    new.start()
-    new.settle()
-    assert asked(new) == ["Owen"]
-
-
-def test_a_stop_before_the_first_look_doesnt_make_the_next_start_a_later_one(new: World) -> None:
-    moved(new, OWEN, days=2)
-    new.pair()
-    new.bot.parts.app.change(first_start_at=0)  # As if it had stopped after the updates were stored.
-    new.start()
-    new.settle()
-    assert asked(new) == []

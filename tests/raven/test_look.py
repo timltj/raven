@@ -11,8 +11,6 @@ import raven
 from raven.cards.reactions import ALLOWED
 from raven.core.emoji import AS_PICTURE
 from raven.core.events import Why
-from tests.raven.stickers.test_looks import gives
-from tests.raven.stickers.test_news import named
 from tests.raven.world import MIRA, World
 
 APP = Path(raven.__file__).parent
@@ -44,11 +42,6 @@ def question(world: World) -> None:
     writes(world)
 
 
-def serious(world: World) -> None:
-    world.claude.will("so sorry", serious=True)
-    writes(world)
-
-
 def no_draft(world: World) -> None:
     world.claude.will_fail(Why.DECLINED)
     writes(world)
@@ -65,60 +58,23 @@ def writes(world: World) -> None:
     world.wait(5)
 
 
-def inbox(world: World) -> None:
-    world.draft("yo")
-    world.types("/inbox")
-
-
 def digest(world: World) -> None:
     world.draft("yo")
     world.go("2026-12-26 21:00")
 
 
-def details(world: World) -> None:
-    world.types("/status")
-    world.tap("Details")
-
-
-def disconnected(world: World) -> None:
-    world.connect(enabled=False)
-    world.settle()
-    world.types("/status")
-
-
-def stickers(world: World, *taps: str) -> None:
-    gives(world, named(world, "Cats"))
-    world.types("/stickers")
-    for label in taps:
-        world.tap(label)
-
-
 SCREENS: dict[str, tuple[Callable[[World], object], str]] = {
-    "connected": (lambda world: None, "Connected"),
     "draft": (lambda world: world.draft("yo"), "New from Mira"),
     "question": (question, "New from Mira"),
-    "serious": (serious, "New from Mira"),
     "no draft": (no_draft, "New from Mira"),
     "limit": (limit, "Claude's limit is reached"),
-    "inbox": (inbox, "Who's waiting"),
-    "empty inbox": (lambda world: world.types("/inbox"), "Nobody's waiting"),
-    "memory": (lambda world: world.types("/memory"), "Memory"),
-    "settings": (lambda world: world.types("/settings"), "Settings"),
-    "new pack": (lambda world: gives(world, named(world, "Cats")), "Your sticker packs"),
-    "packs": (stickers, "Sticker packs"),
-    "no packs": (lambda world: world.types("/stickers"), "No sticker packs yet"),
-    "pack": (lambda world: stickers(world, "Cats"), "Cats"),
-    "remove a pack": (lambda world: stickers(world, "Cats", "Remove"), "Remove Cats?"),
-    "status": (lambda world: world.types("/status"), "All good"),
-    "problem": (disconnected, "I'm not connected to your chats"),
-    "details": (details, "Details"),
-    "help": (lambda world: world.types("/help"), "Hi, I'm Raven"),
     "digest": (digest, "Today"),
 }
 
 
 @pytest.mark.parametrize("screen", SCREENS)
 def test_a_message_starts_with_a_bold_title(world: World, screen: str) -> None:
+    """The pages are in `pages/`."""
     show, title = SCREENS[screen]
     show(world)
     assert world.looks()[0] == ("bold", title) and world.told[-1].startswith(f"{title}\n")

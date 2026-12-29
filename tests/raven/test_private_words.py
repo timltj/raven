@@ -122,7 +122,7 @@ def fails(world: World) -> None:
     world.connect(owner=STRANGER, connection="ZEBRA-conn")
     world.push("business_message", {"business_connection_id": CONNECTION, "chat": {"id": "ZEBRA"}})
     world.settle()
-    for bad in (*Why, draft("ZEBRA" * 2000), "ZEBRA", Dies(), {"kind": "no_reply"}):
+    for bad in (*Why, draft("ZEBRA " * 2000), "ZEBRA", Dies(), {"kind": "no_reply"}):
         world.claude.results = [bad]
         writes(world, PRIYA, "ZEBRA again")
         world.wait(5 * 60)
@@ -158,7 +158,10 @@ def day(world: World) -> None:
 
 
 def test_a_whole_day_leaves_no_private_word_name_or_number_in_the_log(new: World) -> None:
+    """And each line has one form, with an event of the catalogue."""
     day(new)
+    assert [line for line in new.log if not LINE.fullmatch(line)] == []
+    assert {line.split()[4] for line in new.log} <= SHORT_NAMES
     log = "\n".join(new.log)
     assert "ZEBRA" in new.stored() and len(new.log) > 100  # The day really happened.
     private = [
@@ -179,12 +182,6 @@ def test_a_whole_day_leaves_no_private_word_name_or_number_in_the_log(new: World
     assert [word for word in private if word in log] == []
     assert [number for number in numbers if re.search(rf"=\D*{number}\b", fields)] == []
     assert SHORT_NAMES - {line.split()[4] for line in new.log} - NOT_TODAY == set()  # Every other event was in it.
-
-
-def test_every_line_has_one_form_and_names_an_event_of_the_catalogue(new: World) -> None:
-    day(new)
-    assert [line for line in new.log if not LINE.fullmatch(line)] == []
-    assert {line.split()[4] for line in new.log} <= SHORT_NAMES
 
 
 def test_all_events_of_a_run_share_an_id(world: World) -> None:

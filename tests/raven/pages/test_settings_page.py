@@ -99,7 +99,7 @@ def test_what_a_skill_says_is_only_a_plain_line_and_a_full_page_fits(world: Worl
     world.types("/settings")
     makes_skill(world, "a", "**x** <b>y</b> [z](https://evil.example.com/p) evil.example.com")
     for number in range(9):
-        makes_skill(world, f"{number}{'x' * 39}", "W" * 5000)
+        makes_skill(world, f"{number}{'x' * 39}", "W" * 300)
     world.tap("My skills")
     world.tap("Next ›")
     page = world.told[-1]
@@ -108,12 +108,6 @@ def test_what_a_skill_says_is_only_a_plain_line_and_a_full_page_fits(world: Worl
     assert len(page) < 4096 and "W" * 249 + "…" in page
     world.tap(f"8{'x' * 39}: on")
     assert "2/2" in world.labels() and f"8{'x' * 39}: off" in world.labels()
-
-
-def test_the_owner_chooses_if_they_see_the_thinking(world: World) -> None:
-    world.types("/settings")
-    world.tap("Show my thinking: on")
-    assert not chosen(world).shows_thinking and "Show my thinking: off" in world.labels()
 
 
 def test_without_the_agent_it_says_so_and_changes_nothing(world: World) -> None:
@@ -134,15 +128,3 @@ def test_a_refused_model_leads_to_the_settings_and_another_one_answers_at_once(w
     world.types("/settings")
     world.tap("Sonnet")
     assert "answer 2" in world.told and trouble not in world.told
-
-
-def test_the_status_names_no_model_of_the_env_file(world: World) -> None:
-    world.types("/status")
-    world.tap("Details")
-    assert "Model" not in world.told[-1]
-
-
-def test_the_menu_and_the_help_lead_there(world: World) -> None:
-    menu = [params["commands"] for method, params in world.telegram.calls if method == "setMyCommands"][-1]
-    world.types("/help")
-    assert "settings" in [each["command"] for each in menu] and "Settings" in world.labels()

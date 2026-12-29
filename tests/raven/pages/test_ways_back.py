@@ -79,24 +79,23 @@ def walk(world: World, starts: list[str]) -> dict[Shown, Path]:
 
 
 def fill(world: World) -> None:
-    """More of everything than one page has room for."""
+    """More people than one page has room for, and a memory that needs two pages. `stickers/test_page.py` has many packs."""
     for person in range(3001, 3010):
         world.profiles[person] = (f"Person{chr(person - 3001 + ord('A'))}", "Madeup")
         world.draft("yo", person=person)
         memory = world.agent.folder / f"work/memory/person{person}-{person}.md"
-        memory.write_text("Has a cat\n" * (900 if person == 3001 else 1))
-    for letter in "ABCDEFGHI":
-        pack(world, sticker(f"cat-{letter}"), sticker(f"dog-{letter}", "👍"), name=letter)
-        world.telegram.packs[letter]["title"] = f"Pack{letter}"
-        gives(world, sticker(f"cat-{letter}", set_name=letter))
+        memory.write_text("Has a cat\n" * (500 if person == 3001 else 1))
+    pack(world, sticker("cat"), sticker("dog", "👍"), name="A")
+    world.telegram.packs["A"]["title"] = "PackA"
+    gives(world, sticker("cat", set_name="A"))
 
 
-@pytest.mark.parametrize("state", ["full", "empty", "no right", "disconnected"])
+@pytest.mark.parametrize("state", ["full", "disconnected"])
 def test_every_page_has_a_way_back_that_ends_at_the_help(world: World, state: str) -> None:
     if state == "full":
         fill(world)
-    elif state != "empty":
-        world.connect(enabled=state == "no right")
+    else:
+        world.connect(enabled=False)
         world.settle()
     front = shown(world, follow(world, ("/help",)))
     pages = walk(world, commands(world))

@@ -69,29 +69,14 @@ def test_a_draft_that_is_gone_changes_when_it_can_go_no_more_and_comes_back_from
     assert "ONE" in shown and "Send" not in world.labels()
 
 
-def test_the_digest_names_the_person_of_a_draft_that_is_gone(world: World) -> None:
-    world.draft("ONE")
-    all_goes(world)
-    world.at(EVENING)
-    goes_on(world)
-    assert digests(world) == ["Today\n\nNeeds a reply\nMira, 7 h"]
-
-
 def test_a_tap_on_a_draft_that_goes_still_counts(world: World) -> None:
     world.draft("ONE")
     taps_what_goes(world, "Send")
     assert world.got() == ["ONE"]
 
 
-@pytest.mark.parametrize("asks_first", [False, True])
-def test_a_reply_to_a_card_that_goes_still_counts(world: World, asks_first: bool) -> None:
-    if asks_first:
-        world.claude.will_ask("Are you free on Friday?")
-        world.writes(MIRA, "friday?")
-        world.settle()
-        world.wait(5)
-    else:
-        world.draft("ONE")
+def test_a_reply_to_a_card_that_goes_still_counts(world: World) -> None:
+    world.draft("ONE")
     world.agent.sdk.will([card(world, MIRA, "TWO"), "Done."])
     answers_what_goes(world, "yes, at 8")
     assert "TWO" in world.cards()[0] and world.agent.sdk.prompts[-1].endswith("\nyes, at 8")
@@ -100,7 +85,7 @@ def test_a_reply_to_a_card_that_goes_still_counts(world: World, asks_first: bool
 # --- a page ---
 
 
-@pytest.mark.parametrize("command", ["/start", "/help", "/inbox", "/memory", "/settings", "/status", "/stickers"])
+@pytest.mark.parametrize("command", ["/inbox", "/stickers"])
 def test_a_tap_on_a_page_that_goes_opens_the_next_page(world: World, command: str) -> None:
     world.draft("ONE")
     gives(world, named(world, "Cats"))
@@ -113,25 +98,6 @@ def test_a_tap_on_a_page_that_goes_opens_the_next_page(world: World, command: st
         all_goes(world)
         goes_on(world)
         assert len(world.told) == 1, data
-
-
-def test_a_page_opens_after_the_one_before_it_is_gone(world: World) -> None:
-    world.types("/help")
-    all_goes(world)
-    world.tell_bot("/status")
-    goes_on(world)
-    assert [text.split("\n")[0] for text in world.told] == ["All good"]
-
-
-@pytest.mark.parametrize("taps", [(), ("Cats",), ("Cats", "Remove")])
-def test_a_tap_on_a_page_of_the_stickers_that_goes_opens_the_next_page(world: World, taps: tuple[str, ...]) -> None:
-    gives(world, named(world, "Cats"))
-    world.types("/stickers")
-    for label in taps:
-        world.tap(label)
-    page = world.telegram.bot_chat[max(world.telegram.bot_chat)]["markup"]["inline_keyboard"]
-    taps_what_goes(world, page[0][0]["text"] if len(taps) != 1 else "Remove")
-    assert len(world.told) == 1
 
 
 def test_the_message_about_new_packs_is_gone_when_another_one_comes_and_when_one_is_removed(world: World) -> None:

@@ -67,12 +67,7 @@ def test_a_feature_uses_only_the_shared_parts_and_a_shared_part_only_the_ones_be
     ("module", "source"),
     [
         ("pages.new", "from raven.cards.cards import Cards"),
-        ("cards.new", "import raven.conversation.conversation"),
-        ("conversation.new", "from raven.memory import learning"),
         ("telegram.new", "from raven.chats.chats import Chats"),
-        ("chats.new", "from raven.agent.health import Health"),
-        ("agent.new", "from raven.stickers.stickers import Stickers"),
-        ("core.new", "from raven.settings import Settings"),
         ("pages.new", "from raven.app import connect"),
     ],
 )

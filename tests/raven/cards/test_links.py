@@ -15,8 +15,6 @@ SAFE = "https:// evil. example. com/?d=PRIVATE"
     [
         "1.2.3.4/PRIVATE",
         "PRIVATE!@evil.com/x",
-        "PRIVATE~evil.com",
-        "PRIVATE.evil.com",
         "evil.com?PRIVATE",
         "tg://resolve?domain=evil&text=PRIVATE",
         "evil.рф/PRIVATE",

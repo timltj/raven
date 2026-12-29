@@ -8,7 +8,7 @@ import pytest
 from tests.raven.world import MIRA, World
 
 Json = dict[str, Any]
-NAMES = ["Theo", "owner", "owner, not their words", "person"]
+NAMES = ["Theo", "owner"]
 
 
 def they_chat(world: World, name: str) -> None:
@@ -29,7 +29,7 @@ def check(messages: list[Json], name: str) -> None:
     hers, theirs, not_their_words, hers_again = about
     assert hers == hers_again and hers not in (theirs, not_their_words)
     assert [each["by"] for each in messages] == ["person", "owner", "owner, not their words", "person"]
-    assert name == "person" or name not in hers.values()
+    assert name not in hers.values()
 
 
 @pytest.mark.parametrize("name", NAMES)

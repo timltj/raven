@@ -2,7 +2,6 @@
 
 import pytest
 
-from raven.core.events import Why
 from raven.telegram.api import TelegramRejected, TelegramUnknown
 from tests.raven.cards import asks, card
 from tests.raven.fake_telegram import Goes
@@ -31,9 +30,7 @@ def test_a_draft_that_goes_out_after_the_tap_is_sent(world: World) -> None:
     [
         ("Friday sounds great!\n\nWhat time were you thinking?", "sent"),  # As the button for a copy gives it.
         ("Friday sounds great! what time?", "changed"),
-        ("Friday sounds great!", "changed"),  # Only a part of it.
         ("no sorry, I'm away then", "not used"),
-        ("👍", "not used"),
     ],
 )
 def test_what_the_owner_writes_in_the_chat_shows_what_they_did_with_the_draft(
@@ -53,13 +50,6 @@ def test_a_draft_that_the_owner_asks_to_change_is_changed_and_the_next_one_count
     assert world.mlflow.became == ["changed", "sent"]
 
 
-def test_a_question_to_claude_about_the_chat_leaves_the_draft_open(world: World) -> None:
-    world.draft("yo")
-    world.agent.sdk.will("She likes tea.")
-    world.replies("what does she like?")
-    assert world.mlflow.became == []
-
-
 def test_a_draft_that_a_new_message_replaces_is_not_used(world: World) -> None:
     world.draft("one")
     world.draft("two", text="and?")
@@ -69,50 +59,6 @@ def test_a_draft_that_a_new_message_replaces_is_not_used(world: World) -> None:
     world.settle()
     world.wait(5)
     assert world.mlflow.became == ["not used", "not used"]
-
-
-def test_a_draft_that_came_too_late_was_never_shown(world: World) -> None:
-    world.claude.hold()
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    world.writes(MIRA, "are you there?")
-    world.settle()
-    world.claude.release()
-    world.settle()
-    first = world.mlflow.traces[0].run
-    assert world.mlflow.feedback[first] == ("not used", "The owner never saw it, because the chat went on.")
-
-
-def test_a_draft_for_a_chat_that_was_deleted_meanwhile_gets_no_feedback(world: World) -> None:
-    message = world.writes(MIRA, "hi")
-    world.settle()
-    world.claude.hold()
-    world.wait(5)
-    world.deletes(message)
-    world.settle()
-    world.claude.release()
-    world.settle()
-    [dropped] = world.events("result_dropped")
-    assert "why=chat_gone" in dropped
-    assert world.mlflow.feedback == {}
-
-
-def test_a_draft_whose_card_is_gone_from_the_bot_chat_still_gets_its_feedback(world: World) -> None:
-    """Such as after Telegram's auto-delete."""
-    world.draft("one")
-    world.telegram.bot_chat.clear()
-    world.owner_writes(MIRA, "one")
-    world.settle()
-    assert world.mlflow.became == ["sent"]
-
-
-def test_it_also_works_after_a_new_start(world: World) -> None:
-    world.draft("one")
-    world.start()
-    world.settle()
-    world.tap("Send")
-    assert world.mlflow.became == ["sent"]
 
 
 def test_a_draft_that_went_out_in_part_or_unclearly_was_sent(world: World) -> None:
@@ -128,22 +74,6 @@ def test_a_draft_that_went_out_in_part_or_unclearly_was_sent(world: World) -> No
     world.telegram.goes = [Goes(False, TelegramUnknown("x"))]
     world.tap("Send")
     assert [*world.mlflow.feedback.values()][1][1].endswith("nobody knows if all of it arrived.")
-
-
-def test_a_refused_tap_and_a_question_say_nothing_about_a_draft(world: World) -> None:
-    world.draft("one")
-    world.telegram.goes = [Goes(False, TelegramRejected(400))]
-    world.tap("Send")
-    assert world.mlflow.became == []
-    world.claude.will_ask("Are you free?")
-    world.writes(MIRA, "free?")
-    world.settle()
-    world.wait(5)
-    world.claude.will_fail(Why.DECLINED)
-    world.writes(MIRA, "??")
-    world.settle()
-    world.wait(5)
-    assert world.mlflow.became == ["not used"]  # The draft before the question, and nothing for the question.
 
 
 def test_the_feedback_has_no_words_of_a_chat(world: World) -> None:

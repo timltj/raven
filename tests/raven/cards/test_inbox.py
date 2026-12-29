@@ -1,5 +1,7 @@
 """Who's waiting: `/inbox` at any time, and the digest at 21:00. Both work without Claude."""
 
+import pytest
+
 from raven.core.events import Why
 from tests.raven.cards import asks, card
 from tests.raven.world import MIRA, MIRA_TWO, OWEN, PRIYA, World
@@ -69,23 +71,23 @@ def test_the_inbox_and_the_status_work_at_the_plan_limit(world: World) -> None:
     assert len(world.claude.requests) == asked
 
 
-def test_a_long_inbox_has_pages_and_the_digest_says_how_many_are_left(world: World) -> None:
-    for person in range(3000, 3180):
-        body = world.message(person, person, text="hi")
-        body["chat"]["first_name"] = "Very long name " * 4
-        world.push("business_message", body)
-    for _ in range(3):
-        world.settle()
+def test_a_long_inbox_has_pages_and_the_digest_says_how_many_are_left(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("raven.cards.inbox.ROOM", 100)  # As with well over a hundred people in a real message.
+    for person in range(3000, 3017):
+        world.writes(person, "hi")
+    world.settle()
     first = inbox(world)
-    assert len(first) == 8 + 2 and first[-2:] == ["1/23", "Next ›"]
+    assert len(first) == 8 + 2 and first[-2:] == ["1/3", "Next ›"]
     world.tap("Next ›")
     second = names(world)
-    assert second[-3:] == ["‹ Back", "2/23", "Next ›"] and not {*first[:8]} & {*second[:8]}
+    assert second[-3:] == ["‹ Back", "2/3", "Next ›"] and not {*first[:8]} & {*second[:8]}
     world.claude.will_fail(Why.PLAN_LIMIT, times=9)
     world.go(EVENING)
     [text] = digests(world)
     left = int(text.split("and ")[-1].split()[0])
-    assert left + text.count(", 7 h") == 180 and left > 100
+    assert left + text.count(", 7 h") == 17 and 0 < left < 17
 
 
 def test_a_tap_on_a_name_brings_the_card_as_the_newest_message(world: World) -> None:
