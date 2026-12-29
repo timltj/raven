@@ -68,6 +68,7 @@ Any message can hold a prompt injection. So Claude only proposes, and the code a
 
 - [Guide](docs/user-guide.md): what you can type, and the limits
 - [Import](docs/importing-chats.md): start with your old chats
+- [Logging](docs/logging.md): every log code, and what to do
 - [Development](CONTRIBUTING.md): run the tests, and find your way in the code
 - [Design](docs/architecture.md): every safety rule
 
