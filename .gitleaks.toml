@@ -1,0 +1,21 @@
+# For the search for secrets in `.github/workflows/ci.yml`. By itself, it knows an API key, but not the token of a
+# Claude plan, and the token of a bot only with the word "telegram" beside it.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "claude-token"
+description = "A token or key of Claude"
+regex = '''\bsk-ant-[a-z]+\d\d-[\w-]{40,}'''
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "bot-token"
+description = "The token of a Telegram bot"
+regex = '''\b\d{8,10}:AA[\w-]{33}'''
+keywords = [":aa"]
+
+# The public name of a feature of the API, in the made-up sessions of `tests/raven/container/before_the_sdk`.
+[[allowlists]]
+targetRules = ["generic-api-key"]
+regexes = ['''^interleaved-thinking-2025-05-14$''']

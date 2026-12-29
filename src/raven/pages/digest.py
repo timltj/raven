@@ -1,0 +1,70 @@
+"""The digest: one message each day, such as in the evening, with who waits and which chats have new memories. It waits
+for a quiet moment in the bot chat, and needs no Claude."""
+
+from collections.abc import Callable
+
+from raven.chats.chats import Chats
+from raven.core import events as E
+from raven.core.app_state import AppState
+from raven.core.clock import MINUTE, is_night, local
+from raven.core.log import Log
+from raven.telegram.bot_chat import DIGEST, BotChat
+from raven.telegram.styled import Styled, bold, lines, paragraphs, title, units
+
+QUIET = 10 * MINUTE  # Since the owner last sent or tapped something. Else the digest would cut in.
+ROOM = 900  # For the names of the chats with new memories.
+
+
+class Digest:
+    def __init__(
+        self,
+        app: AppState,
+        chats: Chats,
+        changed_since: Callable[[float], list[int]],
+        waiting: Callable[[], Styled],
+        bot_chat: BotChat,
+        clock: Callable[[], float],
+        log: Log,
+        hour: int | None,
+    ) -> None:
+        """`changed_since` gives the chats whose memory has changed after a time, and `waiting` who waits, or nothing.
+        `hour` is when the digest comes. Without one, there is none."""
+        self._hour = hour
+        self._app = app
+        self._chats = chats
+        self._changed_since = changed_since
+        self._waiting = waiting
+        self._bot_chat = bot_chat
+        self._clock = clock
+        self._log = log
+
+    def tell(self) -> None:
+        """Tell today's digest if it is time, in place of the last one. If there is nothing to say, that one just goes.
+        If the host was off or the owner wasn't quiet until midnight, the next one comes on the next evening, and not at
+        night."""
+        if self._hour is None:
+            self._bot_chat.empty(DIGEST)
+            return
+        now = int(self._clock())
+        if local(now).hour < self._hour or local(self._app.now.digest_at).date() == local(now).date():
+            return
+        if now - self._app.now.owner_at < QUIET:
+            return
+        new = self._changed_since(self._app.now.digest_at)
+        if text := paragraphs(self._waiting(), self._remembered(new)):
+            self._bot_chat.put(DIGEST, paragraphs(title("Today"), text), sound=not is_night(now))
+        else:
+            self._bot_chat.empty(DIGEST)
+        self._app.change(digest_at=now)
+        self._log.event(E.DIGEST_TOLD, new_memories=len(new), empty=not text)
+
+    def _remembered(self, chats: list[int]) -> Styled:
+        if not chats:
+            return Styled()
+        names, text = self._chats.names(), ""
+        for number, chat in enumerate(chats):
+            if units(text + names[chat]) > ROOM:
+                text += f" and {len(chats) - number} more"
+                break
+            text += f"{', ' if number else ''}{names[chat]}"
+        return lines(bold("New in my memory"), text)

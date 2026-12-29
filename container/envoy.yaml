@@ -1,0 +1,140 @@
+# The proxy: the only way out of the container of the agent. Port 8080 is Claude, and port 8081 is the web.
+# `./raven start` makes a copy of this file, with the two values that depend on the owner: how they pay, and their sites.
+static_resources:
+  secrets:
+  - name: claude
+    generic_secret: {secret: {filename: /etc/raven/login}}  # Never in this file: Envoy prints a wrong one with all of its text.
+  listeners:
+
+  # Only messages to Claude. The login is always the one of the owner, whatever the agent sends, so nothing goes to another
+  # account. Never put it on the other port.
+  - name: claude
+    address: {socket_address: {address: 0.0.0.0, port_value: 8080}}
+    per_connection_buffer_limit_bytes: 36700160  # 35 MB for `check.lua`, which reads a whole request. Claude takes up to 32 MB.
+    filter_chains:
+    - filters:
+      - name: http
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: claude
+          normalize_path: true
+          merge_slashes: true
+          path_with_escaped_slashes_action: REJECT_REQUEST
+          stream_idle_timeout: 0s  # Claude can think for long.
+          access_log:
+          - name: out
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+              # No path and no name: the agent chooses both, so private words can be in them.
+              log_format: {text_format_source: {inline_string: "claude %RESPONSE_CODE% %RESPONSE_CODE_DETAILS%\n"}}
+          route_config:
+            virtual_hosts:
+            - name: claude
+              domains: ["*"]
+              routes:
+              - match: {path: /v1/messages}
+                route: &claude {cluster: claude, host_rewrite_literal: api.anthropic.com, timeout: 0s}
+              - match: {path: /v1/messages/count_tokens}
+                route: *claude
+              - match: {prefix: /}
+                direct_response: {status: 403, body: {inline_string: "Raven's proxy lets only messages to Claude through."}}
+          http_filters:
+          - name: envoy.filters.http.header_mutation
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+              mutations:
+                request_mutations: [{remove: authorization}, {remove: x-api-key}, {remove: cookie}, {remove: proxy-authorization}]
+          - name: envoy.filters.http.lua
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+              default_source_code: {filename: /etc/raven/check.lua}
+          - name: envoy.filters.http.credential_injector
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.credential_injector.v3.CredentialInjector
+              overwrite: true
+              credential:
+                name: envoy.http.injected_credentials.generic
+                typed_config:
+                  "@type": type.googleapis.com/envoy.extensions.http.injected_credentials.generic.v3.Generic
+                  credential: {name: claude}
+                  header: authorization  # With an API key, `./raven start` writes x-api-key here.
+          - &router
+            name: envoy.filters.http.router
+            typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+
+  # The sites of the owner, only over https. What goes there is encrypted, so the proxy sees only the name.
+  - name: sites
+    address: {socket_address: {address: 0.0.0.0, port_value: 8081}}
+    filter_chains:
+    - filters:
+      - name: http
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: sites
+          access_log:
+          - name: out
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+              # Never the name that the agent asked for: Claude chooses it, so private words can be in it. Only the entry of the
+              # owner's list, which is the name of the route here, and the short codes of Envoy.
+              log_format: {text_format_source: {inline_string: "site %ROUTE_NAME% %RESPONSE_CODE% %RESPONSE_FLAGS%\n"}}
+          route_config:
+            virtual_hosts:
+            # `./raven start` writes this line once for each site, with its name in the place of this one, which no site has.
+            - {name: "none.invalid", domains: ["none.invalid:443"], routes: [{name: "none.invalid", match: {connect_matcher: {}}, route: {cluster: sites, timeout: 0s, upgrade_configs: [{upgrade_type: CONNECT, connect_config: {}}]}}]}
+            - name: refused
+              domains: ["*"]
+              routes:
+              - name: refused
+                match: {connect_matcher: {}}
+                direct_response: &refused {status: 403, body: {inline_string: "This site is not on the owner's list."}}
+              - name: refused
+                match: {prefix: /}
+                direct_response: *refused
+          http_filters:
+          - name: envoy.filters.http.dynamic_forward_proxy
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.dynamic_forward_proxy.v3.FilterConfig
+              save_upstream_address: true  # For the next filter.
+              dns_cache_config: &dns {name: sites, dns_lookup_family: V4_ONLY}
+          # A name can lead anywhere, also to the owner's computer or their home network. Envoy shows this filter only the first
+          # address of a name. If that one gives no answer, it tries the next one, and nothing here can stop that.
+          - name: envoy.filters.http.rbac
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+              rules:
+                action: DENY
+                policies:
+                  private_address:
+                    principals: [{any: true}]
+                    permissions:
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 0.0.0.0, prefix_len: 8}}}
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 10.0.0.0, prefix_len: 8}}}
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 100.64.0.0, prefix_len: 10}}}
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 127.0.0.0, prefix_len: 8}}}
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 169.254.0.0, prefix_len: 16}}}
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 172.16.0.0, prefix_len: 12}}}
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 192.168.0.0, prefix_len: 16}}}
+                    - matcher: {name: envoy.rbac.matchers.upstream_ip_port, typed_config: {"@type": type.googleapis.com/envoy.extensions.rbac.matchers.upstream_ip_port.v3.UpstreamIpPortMatcher, upstream_ip: {address_prefix: 224.0.0.0, prefix_len: 3}}}
+          - *router
+  clusters:
+  - name: claude
+    type: LOGICAL_DNS
+    dns_lookup_family: V4_PREFERRED
+    connect_timeout: 10s
+    load_assignment: {cluster_name: claude, endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: api.anthropic.com, port_value: 443}}}}]}]}
+    transport_socket:
+      name: tls
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        sni: api.anthropic.com
+        common_tls_context:
+          validation_context:
+            trusted_ca: {filename: /etc/ssl/certs/ca-certificates.crt}
+            match_typed_subject_alt_names: [{san_type: DNS, matcher: {exact: api.anthropic.com}}]
+  - name: sites
+    lb_policy: CLUSTER_PROVIDED
+    connect_timeout: 10s
+    cluster_type:
+      name: envoy.clusters.dynamic_forward_proxy
+      typed_config: {"@type": type.googleapis.com/envoy.extensions.clusters.dynamic_forward_proxy.v3.ClusterConfig, dns_cache_config: *dns}

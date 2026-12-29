@@ -1,0 +1,42 @@
+# Runs for `main` and for each pull request. It needs no token of Telegram or Claude: all tests use made-up ones.
+#
+# `main` takes a change only if this job is green, so its name is in the rules of the branch too.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      # Each action is fixed by its commit, because someone can move a tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # The search for secrets reads every commit.
+          persist-credentials: false
+      # First, and it never shows what it finds. The image is fixed too, by its digest.
+      - name: Search for secrets
+        run: >-
+          docker run --rm --network none -v "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --verbose --no-banner
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: 0.14.0
+      - run: uv sync --locked
+      - run: uv run pre-commit run --all-files
+      - run: uv run mypy
+      - run: uv run pytest
+      # Without Docker, the tests below would only be skipped. So this fails first.
+      - name: Build the image
+        run: docker build --build-arg "RAVEN_UID=$(id -u)" -f container/Dockerfile --target app .
+      # With the real Agent SDK in its image, without a network. They mostly wait, so there are more workers than cores.
+      - run: uv run pytest -m docker -n 4

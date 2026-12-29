@@ -1,0 +1,22 @@
+# One pull request a week for each of these, if there is something new. `ci.yml` tests it like any other change.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: {interval: weekly}
+    groups: {libraries: {patterns: ["*"]}}
+    ignore:
+      # By hand: see "Update the Agent SDK" and the part about MLflow in docs/development.md.
+      - dependency-name: claude-agent-sdk
+      - dependency-name: mlflow-skinny
+  - package-ecosystem: docker
+    directory: /container
+    schedule: {interval: weekly}
+    ignore:
+      - dependency-name: mlflow/mlflow
+  - package-ecosystem: docker-compose
+    directory: /container
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}

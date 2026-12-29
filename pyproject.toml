@@ -1,0 +1,61 @@
+[project]
+name = "raven"
+version = "0.1.0"
+description = "A private Telegram assistant that writes replies with Claude and sends one when you tap."
+requires-python = ">=3.15"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "httpx2",
+    "mlflow-skinny==3.19.0",  # The same version as the server in container/Dockerfile. A test checks it.
+    "pydantic>=2",
+    "tzdata",  # Older names of time zones, such as US/Pacific, which the Debian of the image doesn't have.
+]
+
+[project.scripts]
+raven = "raven.cli:main"
+
+[dependency-groups]
+# All that the agent needs. Its image gets only these.
+agent = [
+    "claude-agent-sdk==0.2.205",  # Fixed: see "Update the Agent SDK" in docs/development.md.
+    "pydantic>=2",
+    "starlette",
+    "tzdata",
+    "uvicorn",
+]
+# For the export and the backup in `raven_import`, which reads the chats with the code of the agent.
+import = [{ include-group = "agent" }, "cryptography>=51.0.1"]
+dev = [{ include-group = "import" }, "mypy", "pre-commit", "pytest", "pytest-xdist", "ruff"]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = ["raven", "raven_agent", "raven_import", "raven_interface"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# One worker for each core. The tests with Docker run only with `-m docker`: see docs/development.md.
+addopts = "-n auto --dist loadgroup -m 'not docker' --strict-markers"
+markers = ["docker: needs Docker, so it runs only with -m docker."]
+tmp_path_retention_policy = "failed"
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "docs/art"]
+mypy_path = "docs/art"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["I", "TID252"]  # Sorted imports, each with the whole name, so that a search finds it.
+ignore = [
+    "BLE001",  # The loop must go on after any error, so some places catch all of them and report them.
+    "RUF012",  # Pydantic copies a list that is a default, so no two objects share it.
+    "SIM905",  # A long list of words is easier to read as text.
+]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"

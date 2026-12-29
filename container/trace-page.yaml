@@ -1,0 +1,28 @@
+# The page with the traces, for the browser of the owner. MLflow has no way to the internet, so Docker opens no port of it, and
+# this Envoy passes the page on. It is never the proxy of the agent. It keeps no log: a name of a trace could be in it.
+static_resources:
+  listeners:
+  - name: page
+    address: {socket_address: {address: 0.0.0.0, port_value: 5000}}
+    filter_chains:
+    - filters:
+      - name: http
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: page
+          route_config:
+            virtual_hosts:
+            - name: page
+              # Any other name gets nothing. Else a web site could let its own name lead to this computer, and read the page.
+              domains: ["localhost:*", "127.0.0.1:*"]
+              routes:
+              - match: {prefix: /}
+                route: {cluster: mlflow, timeout: 0s}
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+  clusters:
+  - name: mlflow
+    type: STRICT_DNS
+    connect_timeout: 5s
+    load_assignment: {cluster_name: mlflow, endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: mlflow, port_value: 5000}}}}]}]}

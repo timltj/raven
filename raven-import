@@ -1,0 +1,130 @@
+#!/bin/bash
+# Fill Raven once from an export of your chats, before its first start. Run it without a step for help.
+#
+# The name of the export's folder has the password in it, and every list of programs shows the arguments of each one. So
+# only commands of the shell itself touch these two, and the container gets them on its input.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+
+IMAGE=raven-import:local
+DATA=raven-data
+PEOPLE=import-list  # The folder of the list, for as long as the import goes on.
+
+is_mac() { [ "$(uname)" = Darwin ]; }
+
+stop() { echo "$1" >&2; exit 1; }
+
+# A mount: what, its place in the container, and "readonly" or nothing.
+volume() { mounts+=(--mount "type=volume,src=$1,dst=$2${3:+,$3}"); }
+folder() { mounts+=(--mount "type=bind,src=$1,dst=$2${3:+,$3}"); }
+mounts=()
+
+needs_settings() {
+    [ -f .env ] || stop "There is no .env. Type this, and fill it in: cp .env.sample .env"
+    folder "$PWD/.env" /app/.env readonly
+}
+
+needs_me() {
+    [ -d me ] || stop "There is no me/. docs/setup.md says how to make it."
+    folder "$PWD/me" /app/me readonly
+}
+
+needs_people() { mkdir -p "$PEOPLE"; folder "$PWD/$PEOPLE" /host; }
+
+# Ask for the folder of the export. Sets `export_name`, and mounts the folder around it. An error of the shell quotes the
+# path, so none may show.
+needs_export() {
+    local typed="" around
+    if [ -t 0 ]; then echo "Drag the folder of the export into this window, and press Enter. You won't see it."; fi
+    IFS= read -rs typed || true
+    while [[ $typed == *[[:space:]] ]]; do typed=${typed%?}; done
+    if [[ $typed == "~/"* ]]; then typed=$HOME/${typed#"~/"}; fi
+    # A dragged folder comes with a "\" before each special sign.
+    if [ ! -d "$typed" ]; then typed=$(printf '%s' "$typed" | sed 's/\\\(.\)/\1/g'); fi
+    if [ -z "$typed" ] || [ ! -d "$typed" ]; then
+        if [ "$1" = with-password ]; then stop "There is no such folder."; fi
+        # The program knows if it has deleted the export before a stop. Else it refuses this.
+        echo "There is no such folder. If the export is gone already, I do the rest."
+        export_name=""
+        return
+    fi
+    { around=$(cd "$typed/.." && pwd -P) && typed=$(cd "$typed" && pwd -P); } 2>/dev/null ||
+        stop "I can't open that folder. On a Mac: may Terminal open it? See System Settings > Privacy & Security > Files and Folders."
+    export_name=${typed##*/}
+    if [ "$1" = with-password ]; then
+        if [ -t 0 ]; then echo "Now its password, and Enter. You won't see it."; fi
+        IFS= read -rs password || true
+        if [ -z "$password" ]; then stop "The password is missing."; fi
+    fi
+    # The folder around it is an argument of Docker.
+    if [[ $around == *"${password:-Telegram Export}"* || $around == *,* ]]; then
+        stop "Move the export out of the folder around it, such as to Downloads. That folder's name would be visible."
+    fi
+    folder "$around" /exports "$2"
+}
+
+build() {
+    echo "Preparing ..."
+    local account=1000  # The same account in the image as in ./raven, which says why.
+    if ! is_mac && [ "$(id -u)" != 0 ]; then account=$(id -u); fi
+    docker build -q --build-arg "RAVEN_UID=$account" -f container/Dockerfile --target import -t "$IMAGE" . >/dev/null
+}
+
+# The rest are options of Docker, then "--", then the step with its options.
+run() {
+    local options=() awake=()
+    while [ "$1" != -- ]; do options+=("$1"); shift; done
+    shift
+    if is_mac; then awake=(caffeinate -i); fi  # A Mac would go to sleep in the middle.
+    ${awake[@]+"${awake[@]}"} docker run --rm --name raven-import --log-driver none --read-only --tmpfs /tmp:mode=1777 \
+        --cap-drop ALL --security-opt no-new-privileges:true --memory 1536m --pids-limit 512 \
+        ${options[@]+"${options[@]}"} "${mounts[@]}" "$IMAGE" "$@"
+}
+
+step=${1:-help}
+password=""
+case "$step" in
+list)
+    needs_settings; needs_people; needs_export with-password readonly; build
+    printf '/exports/%s\n%s\n' "$export_name" "$password" | run -i --network none -- list --host /host
+    echo "The list is in $PWD/$PEOPLE/raven-import/people.txt" ;;
+fill)
+    needs_settings; needs_people; volume "$DATA" /app/data; needs_export with-password readonly; build
+    printf '/exports/%s\n%s\n' "$export_name" "$password" |
+        run -i --network none -- fill --host /host --data /app/data ;;
+two|rest)
+    needs_settings; needs_me; volume "$DATA" /app/data; build
+    run -- "$step" --data /app/data --me /app/me </dev/null ;;
+look)
+    if [ ! -t 0 ] || [ ! -t 1 ]; then stop "This step shows names and words, so it works only in a Terminal."; fi
+    volume "$DATA" /app/data readonly; build
+    run -it --network none -- look --data /app/data ;;
+again)
+    needs_settings; volume "$DATA" /app/data; needs_export with-password readonly
+    if [ -t 0 ]; then echo "The numbers of the people, as in the list, or: all"; fi
+    IFS= read -r which || true
+    build
+    printf '/exports/%s\n%s\n%s\n' "$export_name" "$password" "${which:-}" |
+        run -i --network none -- again --data /app/data ;;
+finish)
+    needs_people; volume "$DATA" /app/data; needs_export without-password ""
+    if [ -t 0 ]; then echo "Did you read some memories, and can the export go for good? Type yes:"; fi
+    IFS= read -r answer || true
+    build
+    printf '/exports/%s\n%s\n' "$export_name" "${answer:-}" | run -i --network none -- finish --host /host --data /app/data
+    rmdir "$PEOPLE" 2>/dev/null || true ;;
+*)
+    cat <<END
+Use: ./raven-import <step>, in this order:
+  list     checks the export, and writes the list of people
+  fill     stores the chats of everyone who is still on the list
+  two      Claude reads two chats, and you hear what the others will take
+  rest     Claude reads the others
+  look     shows you what Claude remembers about a person
+  again    if that is wrong: lets Claude read some chats once more, with the next rest
+Then start the bot with ./raven start, and at the end:
+  finish   deletes the export and the list
+END
+    ;;
+esac
