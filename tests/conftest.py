@@ -1,6 +1,7 @@
 """What all tests share: which of them need Docker, and the images that those use."""
 
 import fcntl
+import os
 import shutil
 import subprocess
 from collections.abc import Callable, Iterator
@@ -49,6 +50,14 @@ def time_zones() -> Iterator[None]:
     found = available_timezones()
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("raven.settings.available_timezones", lambda: found)
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_wait_for_the_disk() -> Iterator[None]:
+    """`fsync` only counts after a power cut, which no test can show. Without it, the tests that write a lot are faster."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(os, "fsync", lambda file: None)
         yield
 
 
