@@ -55,9 +55,10 @@ def time_zones() -> Iterator[None]:
 
 @pytest.fixture(scope="session", autouse=True)
 def no_wait_for_the_disk() -> Iterator[None]:
-    """`fsync` only counts after a power cut, which no test can show. Without it, the tests that write a lot are faster."""
+    """`fsync` and `sync` only count after a power cut, which no test can show. Without it, the tests that write a lot are faster."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(os, "fsync", lambda file: None)
+        patch.setattr(os, "sync", lambda: None)
         yield
 
 
