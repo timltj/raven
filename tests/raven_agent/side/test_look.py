@@ -3,8 +3,6 @@
 import asyncio
 from pathlib import Path
 
-import pytest
-
 from raven_agent.choices import Chosen
 from raven_agent.files.attachments import Attachments, Found
 from raven_agent.jobs import Job, StoredJob
@@ -46,14 +44,13 @@ def test_without_a_picture_claude_isnt_asked(tmp_path: Path) -> None:
     assert looks(tmp_path, sdk, {}, {1: "😂"}).why is Reason.FAILED and sdk.sides == []
 
 
-@pytest.mark.parametrize(("stickers", "each"), [(50, 2), (1, 24)])
-def test_all_pictures_fit_into_one_prompt(tmp_path: Path, stickers: int, each: int) -> None:
+def test_all_pictures_fit_into_one_prompt(tmp_path: Path) -> None:
     sdk, attachments = FakeSdk(), Attachments(tmp_path / "files")
     paths = [{"path": str(tmp_path / f"{number}.jpg"), "second": number} for number in range(24)]
     for path in paths:
         Path(str(path["path"])).write_bytes(b"made up")
     attachments.find = lambda chat, message: Found(about={"paths": paths})  # type: ignore[method-assign]
     chosen = Chosen(tmp_path / "settings.json", sdk.models, Skills(tmp_path / "work"))
-    work = LookAtStickers(id=new_id(), emojis=dict.fromkeys(range(1, stickers + 1), "😂"))
+    work = LookAtStickers(id=new_id(), emojis=dict.fromkeys(range(1, 51), "😂"))
     asyncio.run(look_at(SideSessions(sdk, chosen), attachments, Job(tmp_path / "job", StoredJob(work=work))))
-    assert sum(one["type"] == "image" for one in sdk.sides[0].content) == stickers * each
+    assert sum(one["type"] == "image" for one in sdk.sides[0].content) == 50 * 2

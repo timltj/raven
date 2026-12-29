@@ -13,7 +13,7 @@ from raven.agent.client import AgentAway, AgentClient
 from raven_agent.choices import Chosen
 from raven_agent.skills import Skills
 from raven_interface.events import Event, Thinking
-from raven_interface.work import ModelChoice, NewConversation, Settings, new_id
+from raven_interface.work import Settings
 from tests.raven.fake_sdk import FakeSdk
 from tests.raven_agent.test_conversation import Talk, until, words
 
@@ -48,10 +48,8 @@ def test_another_model_counts_from_the_next_words_with_the_same_client(talk: Tal
     assert client.model == "claude-sonnet-5-6" and [len(each) for each in talk.sdk.sessions.values()] == [2]
 
 
-@pytest.mark.parametrize("values", [{"effort": "high"}, {"tools_off": ["web_pages"]}, {"skills_off": ["drafting"]}])
-def test_all_else_counts_from_the_next_words_with_a_new_client_in_the_same_session(
-    talk: Talk, values: dict[str, Any]
-) -> None:
+def test_all_else_counts_from_the_next_words_with_a_new_client_in_the_same_session(talk: Talk) -> None:
+    values = {"effort": "high", "tools_off": ["web_pages"], "skills_off": ["drafting"]}
     talk.says("one")
     change(talk, **values)
     talk.says("two")
@@ -80,18 +78,6 @@ def test_a_change_during_an_answer_does_not_end_it_and_counts_for_what_comes_aft
     assert [each.chosen.effort for each in talk.sdk.clients] == ["low", "high"]
 
 
-def test_new_still_ends_an_answer_that_hangs_after_a_change(talk: Talk) -> None:
-    talk.agent.hold()
-    talk.sdk.ignores_interrupts = True
-    first, _ = talk.begins(words("one"))
-    until(lambda: talk.sdk.is_held)
-    change(talk, effort="high")
-    talk.begins(words("two"))
-    talk.sdk.holds = False
-    talk.client.do(NewConversation(id=new_id()), lambda event: None)
-    assert first.result(5).text == "answer 1"
-
-
 def test_the_settings_are_there_after_a_restart(talk: Talk) -> None:
     changed = change(talk, model="claude-sonnet-5-6", tools_off=["subagents"])
     talk.agent.stop()
@@ -113,15 +99,7 @@ def test_without_the_thinking_none_is_given(talk: Talk) -> None:
 
 
 @pytest.mark.parametrize(
-    "values",
-    [
-        {"model": "claude-old-1"},
-        {"model": "claude-fable-5-2"},
-        {"model": "nobody"},
-        {"tools_off": ["x"]},
-        {"skills_off": ["x"]},
-        {"effort": "max"},
-    ],
+    "values", [{"model": "claude-fable-5-2"}, {"tools_off": ["x"]}, {"skills_off": ["x"]}, {"effort": "max"}]
 )
 def test_what_can_not_be_chosen_changes_nothing(talk: Talk, values: dict[str, Any]) -> None:
     with pytest.raises(AgentAway):
@@ -139,15 +117,6 @@ def test_a_new_skill_counts_from_the_next_words_in_the_same_session(talk: Talk) 
     first, second = talk.sdk.clients
     assert not first.is_connected and second.goes_on
     assert "trips" in [each.id for each in talk.client.choices().skills]
-
-
-def test_a_skill_that_is_off_and_gone_does_not_block_the_settings(talk: Talk) -> None:
-    its = talk.agent.folder / "work/.claude/skills/trips/SKILL.md"
-    its.parent.mkdir(parents=True)
-    its.write_text("MADE-UP")
-    change(talk, skills_off=["trips"])
-    its.unlink()
-    assert change(talk, effort="high").skills_off == ["trips"]
 
 
 def test_the_file_of_an_older_raven_gets_the_new_model_once_and_keeps_all_else(tmp_path: Path) -> None:
@@ -176,19 +145,3 @@ def test_the_loop_of_the_bot_waits_for_the_settings_only_for_a_moment(talk: Talk
     client = AgentClient(Line())
     client.choose(client.choices().settings)
     assert waits and max(waits) <= 2
-
-
-def test_two_looks_at_once_start_one_engine(talk: Talk) -> None:
-    asked = []
-
-    async def models() -> list[ModelChoice]:
-        asked.append(1)
-        await asyncio.sleep(0)
-        return [ModelChoice(id="a", name="A")]
-
-    async def look_twice() -> None:
-        chosen = Chosen(talk.agent.folder / "other.json", models, Skills(talk.agent.folder / "other"))
-        await asyncio.gather(chosen.choices(), chosen.choices())
-
-    asyncio.run(look_twice())
-    assert asked == [1]

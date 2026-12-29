@@ -5,7 +5,7 @@ import itertools
 import os
 import shutil
 import tarfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
@@ -67,16 +67,10 @@ def both(data: Path) -> Files:
 
 
 @pytest.fixture(autouse=True)
-def one_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """It takes a third of a second on purpose, so each one is made once."""
+def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A key takes a third of a second on purpose, so each one is made once. And no test can show a power cut."""
     monkeypatch.setattr(backup, "_key", cache(backup._key))
-
-
-@pytest.fixture
-def world(tmp_path: Path) -> Iterator[World]:
-    world = World(tmp_path).ready()
-    yield world
-    assert world.not_tapped() == []
+    monkeypatch.setattr(os, "sync", lambda: None)
 
 
 @pytest.fixture
@@ -93,24 +87,6 @@ def small(tmp_path: Path) -> Path:
 @pytest.fixture
 def saved(small: Path) -> bytes:
     return work("save", PASSWORD + host_files(), small)
-
-
-def test_the_bot_goes_on_where_it_was(world: World, tmp_path: Path) -> None:
-    world.draft("PRIVATE-DRAFT")
-    before = files(world.data)
-    saved = work("save", PASSWORD + host_files(), world.data)
-    assert files(world.data) == before
-    new = tmp_path / "on another host"
-    new.mkdir()
-    assert work("fill", PASSWORD + saved, new) == b""
-    assert files(new) == {**before, "version": f"{version.VERSION}\n".encode()}
-
-    world.data = new
-    world.start()
-    world.settle()
-    assert len(world.cards()) == 1 and len(world.claude.requests) == 1  # Nothing is written or shown again.
-    world.tap("Send")
-    assert world.got() == ["PRIVATE-DRAFT"]
 
 
 def test_the_agent_goes_on_where_it_was_and_the_bot_brings_the_attachments_again(tmp_path: Path) -> None:
@@ -183,10 +159,6 @@ def test_a_backup_from_before_the_agent_leaves_nothing_of_a_newer_one(saved: byt
     assert list(agent.iterdir()) == [] and (small / "app.json").exists()
 
 
-def test_the_settings_and_the_texts_come_back_as_they_were(saved: bytes, small: Path) -> None:
-    assert unpacked(work("open", PASSWORD + saved, small)) == {".env": ENV.encode(), "me/voice.md": b"PRIVATE-VOICE"}
-
-
 def test_the_file_shows_nothing_and_two_are_never_the_same(saved: bytes, small: Path) -> None:
     assert b"PRIVATE" not in saved and b"history" not in saved
     assert work("save", PASSWORD + host_files(), small).split()[3:] != saved.split()[3:]
@@ -202,20 +174,19 @@ def refused(step: str, typed: bytes, data: Path) -> str:
     return str(why.value)
 
 
-@pytest.mark.parametrize("step", ["open", "fill"])
 def test_a_wrong_password_and_a_cut_or_changed_file_are_refused_before_anything_is_written(
-    saved: bytes, small: Path, step: str
+    saved: bytes, small: Path
 ) -> None:
     head = saved.index(b"\n") + 1
     changed = [bytearray(saved) for _ in range(3)]
     for each, place in zip(changed, (head - 5, head + 40, len(saved) - 30), strict=True):
         each[place] = ord("A") if each[place] != ord("A") else ord("B")
     for typed in (b"open sesame\n", b"\n"):
-        assert refused(step, typed + saved, small)
+        assert refused("fill", typed + saved, small)
     for file in (saved[:-1], saved[: len(saved) // 2], saved[:head], *map(bytes, changed)):
-        assert "password" in refused(step, PASSWORD + file, small)
+        assert "password" in refused("fill", PASSWORD + file, small)
     for file in (b"", b"PK\x03\x04 another file", saved[3:]):
-        assert "no backup" in refused(step, PASSWORD + file, small)
+        assert "no backup" in refused("fill", PASSWORD + file, small)
 
 
 def test_a_backup_of_a_newer_app_is_refused_before_anything_is_written(

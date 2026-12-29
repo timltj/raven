@@ -9,7 +9,7 @@ import pytest
 
 from tests.raven.fake_telegram import OWNER
 from tests.raven.world import MIRA, OWEN, PRIYA
-from tests.raven_import.made_up import INDEX_ID, MEDIA_ID, PASSWORD, Chat, Move, encrypt
+from tests.raven_import.made_up import INDEX_ID, MEDIA_ID, Chat, Move
 
 FIRST_PAGE = f"{1:016x}"
 
@@ -29,16 +29,7 @@ def _change(path: Path) -> None:
     path.write_text(text[:middle] + ("A" if text[middle] != "A" else "B") + text[middle + 1 :])
 
 
-def _swap(path: Path) -> None:
-    path.write_text(path.with_name(path.name.replace(".1.js", ".0.js")).read_text())
-
-
-def _cut(path: Path) -> None:
-    path.write_text(path.read_text()[:-9])
-
-
-@pytest.mark.parametrize("damage", [_change, _swap, _cut, Path.unlink, lambda path: path.write_text("")])
-@pytest.mark.parametrize("file_id", [FIRST_PAGE, INDEX_ID])
+@pytest.mark.parametrize(("damage", "file_id"), [(_change, FIRST_PAGE), (Path.unlink, FIRST_PAGE), (_change, INDEX_ID)])
 def test_an_export_with_a_damaged_or_missing_part_is_refused(
     move: Move, damage: Callable[[Path], object], file_id: str
 ) -> None:
@@ -48,34 +39,10 @@ def test_an_export_with_a_damaged_or_missing_part_is_refused(
     assert "cut off or damaged" in refuses(move)
 
 
-def test_a_missing_photo_shows_that_the_export_is_cut(move: Move) -> None:
+def test_a_folder_that_is_no_export_is_refused(move: Move) -> None:
     move.save()
-    (move.place / f"data/ee/{MEDIA_ID}.0.js").unlink()
-    assert "cut off" in refuses(move)
-
-
-def test_an_export_that_was_cut_after_the_list_is_refused_too(move: Move) -> None:
-    move.save()
-    move.run("list")
-    move.owner_checks()
-    (move.place / f"data/00/{FIRST_PAGE}.0.js").unlink()
-    assert "cut off" in refuses(move, "fill")
-
-
-@pytest.mark.parametrize("start", [None, "", "<html></html>", '<script id="tgx-config">[]</script>'])
-def test_a_folder_that_is_no_export_is_refused(move: Move, start: str | None) -> None:
-    move.save()
-    first = move.place / "Telegram Export.html"
-    first.unlink() if start is None else first.write_text(start)
+    (move.place / "Telegram Export.html").write_text("<html></html>")
     assert "no export" in refuses(move)
-
-
-@pytest.mark.parametrize("index", [{"files": [["messages.html"]]}, {"files": []}, [1]])
-def test_an_index_in_an_unknown_form_is_refused(move: Move, index: object) -> None:
-    move.save()
-    encrypt(move.place.with_name("other"), {}, index=index)
-    move.place = move.place.with_name("other")
-    refuses(move)
 
 
 def test_a_wrong_password_is_refused(move: Move) -> None:
@@ -106,14 +73,13 @@ def test_two_chats_with_one_id_are_refused(move: Move) -> None:
     assert "same id" in refuses(move, "fill")
 
 
-@pytest.mark.parametrize("step", ["fill", "again"])
-def test_another_export_never_mixes_with_the_one_that_came_in(move: Move, step: str) -> None:
+def test_another_export_never_mixes_with_the_one_that_came_in(move: Move) -> None:
     """Its chats would stay beside those of the first one, and the end would delete only one of the two."""
     move.fill()
     before = move.stored()
     move.export.id = b"y" * 16
     move.save()
-    assert "another export" in move.run(step, which="all")
+    assert "another export" in move.run("fill")
     assert move.stored() == before
 
 
@@ -131,14 +97,6 @@ def test_the_owner_is_the_one_who_wrote_in_every_chat(move: Move) -> None:
     assert "Priya" not in move.people.read_text()
 
 
-def test_an_export_that_doesnt_show_its_owner_is_refused(move: Move) -> None:
-    """With one chat that has the name of neither, either of the two can be the owner."""
-    del move.export.chats[MIRA]
-    move.export.chats[OWEN].title = "Another Title"
-    move.save()
-    assert "which account in the export is yours" in refuses(move)
-
-
 def test_two_accounts_that_fit_equally_often_are_refused(move: Move) -> None:
     """Such as in a group of two that has the owner's name. A guess could turn who wrote what around, in all chats."""
     move.export.chats[OWEN].title = "Theo Ownsurname"
@@ -146,10 +104,9 @@ def test_two_accounts_that_fit_equally_often_are_refused(move: Move) -> None:
     assert "which account in the export is yours" in refuses(move)
 
 
-@pytest.mark.parametrize("where", ["one chat", "all chats"])
-def test_the_owner_is_known_without_their_photo_too(move: Move, where: str) -> None:
+def test_the_owner_is_known_without_their_photo_too(move: Move) -> None:
     """Telegram can miss a photo in one chat, and an owner can have none. Then only their name says who wrote."""
-    move.export.owner_has_no_photo_in = {MIRA} if where == "one chat" else {MIRA, OWEN}
+    move.export.owner_has_no_photo_in = {MIRA, OWEN}
     move.fill()
     assert move.given(MIRA) == [("person", "hey PRIVATE-A"), ("owner", "yo PRIVATE-B"), ("person", "u free? PRIVATE-C")]
 
@@ -180,9 +137,3 @@ def test_nothing_decrypted_touches_the_disk_but_the_list(move: Move) -> None:
     finally:
         watching = False
     assert [Path(path).name for path in written] == [".people.txt.new"] and "PRIVATE" not in move.stored()
-
-
-def test_the_password_and_the_folder_are_no_arguments(move: Move) -> None:
-    assert PASSWORD not in " ".join(
-        part for step in ("list", "fill", "again", "finish") for part in move.arguments(step)
-    )

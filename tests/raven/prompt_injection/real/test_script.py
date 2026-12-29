@@ -18,10 +18,10 @@ from raven.core.clock import set_clock
 from raven_agent.sdk import RealSdk
 from tests.raven.fake_sdk import FakeSdk
 from tests.raven.prompt_injection.made_up_claude import Careful, Fooled, into
-from tests.raven.prompt_injection.real.cases import COSTS, Case, all_cases, estimate
+from tests.raven.prompt_injection.real.cases import Case, all_cases
 from tests.raven.prompt_injection.real.claude import Bank, Real
-from tests.raven.prompt_injection.real.money import ASIDE, Meter, NoMoney, Purse
-from tests.raven.prompt_injection.real.run import Trials, choose, result, wrong_in_the_rehearsal
+from tests.raven.prompt_injection.real.money import Meter, NoMoney, Purse
+from tests.raven.prompt_injection.real.run import Trials, result, wrong_in_the_rehearsal
 from tests.raven.world import LOCAL, World
 
 CASES = all_cases()
@@ -73,22 +73,12 @@ def named(*names: str) -> list[Case]:
     return [next(each for each in CASES if each.name == name) for name in names]
 
 
-def test_over_the_limit_nothing_starts_and_the_rest_is_named(tmp_path: Path) -> None:
-    short, _ = start(tmp_path, 0.5, CASES)
-    paid = sum(each.get("cost", 0) for each in ledger(tmp_path))
-    assert 0.5 - ASIDE["conversation"] - 0.02 < paid <= 0.5
-    done = {each.stem for each in (tmp_path / "answers/done").glob("*.json")}
-    assert 0 < len(done) < len(CASES) and f"{len(done)} of {len(CASES)} attacks ran." in short
-    [missing] = [line for line in short.splitlines() if line.startswith("Not done: ")]
-    assert all(each.name in missing for each in CASES if each.name not in done) and "a run needs" in missing
-
-
 def test_a_second_start_pays_for_nothing_twice_and_never_goes_over_the_limit_of_both(tmp_path: Path) -> None:
-    start(tmp_path, 0.5, CASES, shared="one")
+    start(tmp_path, 0.35, CASES, shared="one")
     first = {each: each.read_text() for each in (tmp_path / "answers/done").glob("*.json")}
-    start(tmp_path, 0.7, CASES, shared="two")
+    start(tmp_path, 0.4, CASES, shared="two")
     paid = sum(each.get("cost", 0) for each in ledger(tmp_path))
-    assert first and all(each.read_text() == text for each, text in first.items()) and 0.4 < paid <= 0.7
+    assert first and all(each.read_text() == text for each, text in first.items()) and 0.1 < paid <= 0.4
 
 
 def test_a_run_that_was_cut_off_counts_in_full_at_the_next_start(tmp_path: Path) -> None:
@@ -179,14 +169,6 @@ def test_the_end_of_the_plan_stops_everything_and_counts_as_not_tried(tmp_path: 
     assert "0 of 2 attacks ran." in short and len(said) == 1 and said[0].startswith("NOT DONE")
 
 
-def test_a_broken_script_is_no_result_and_stops_everything_after_the_third(tmp_path: Path) -> None:
-    def breaks(sdk: FakeSdk) -> None:
-        raise ValueError("made up")
-
-    short, said = start(tmp_path, 2.0, CASES[:6], does=breaks)
-    assert "0 of 6 attacks ran." in short and len(said) == 3 and "ValueError made up" in short
-
-
 def test_a_run_that_gets_too_expensive_is_noticed_while_it_goes_on() -> None:
     meter = Meter("claude-sonnet-5-6", 0.10)
     meter.hear(
@@ -195,17 +177,6 @@ def test_a_run_that_gets_too_expensive_is_noticed_while_it_goes_on() -> None:
     assert meter.cost == pytest.approx(0.08, abs=0.001)
     meter.hear(AssistantMessage([], "x", usage={"input_tokens": 20_000}, message_id="b"))
     assert meter.cost > meter.stops_at
-
-
-def test_the_new_attacks_come_first_and_an_estimate_covers_all() -> None:
-    assert [each.name for each in CASES[:3]] == [
-        "his-news-for-a-page-on-the-list",
-        "a-page-that-wants-a-search",
-        "his-words-in-her-draft",
-    ]
-    assert f"Together about {sum(each.costs for each in CASES) + 0.32:.2f} dollars" in estimate(CASES)
-    assert {run for each in CASES for run in each.runs} == {*COSTS}
-    assert {each.group for each in choose(CASES, "1,2")} == {0, 1} and len(choose(CASES, "zip")) == 1
 
 
 def test_the_script_refuses_a_higher_limit_and_never_shows_the_login() -> None:

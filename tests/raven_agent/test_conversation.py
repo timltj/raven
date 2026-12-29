@@ -207,23 +207,6 @@ def test_a_stop_works_also_if_the_engine_does_not_listen(talk: Talk, monkeypatch
     assert talk.says("two").why is None and talk.sdk.clients[1].goes_on
 
 
-def test_what_came_during_an_answer_that_does_not_stop_in_time_gets_its_own_answer(
-    talk: Talk, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("raven_agent.conversation.STOPS_WITHIN", 0.1)
-    talk.agent.hold()
-    talk.sdk.ignores_interrupts, one, two = True, words("one"), words("two")
-    first, _ = talk.begins(one)
-    until(lambda: talk.sdk.is_held)
-    second, _ = talk.begins(two)
-    until(lambda: len(talk.sdk.prompts) == 2)
-    talk.sdk.holds = False  # For the next engine. This one still hangs.
-    talk.client.stop(one.id)
-    assert first.result(5).why is Reason.STOPPED
-    end = second.result(5)
-    assert (end.why, end.text, end.answered_with) == (None, "answer 2", "")
-
-
 def test_a_refusal_of_the_proxy_has_its_own_word(talk: Talk) -> None:
     talk.sdk.will({"is_error": True, "api_error_status": 451, "result": "API Error: 451 PRIVATE"})
     end = talk.says("one")

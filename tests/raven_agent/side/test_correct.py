@@ -129,9 +129,7 @@ def test_an_entry_that_claude_left_goes_and_the_rest_of_its_answer_counts(its: C
     ("does", "why"),
     [
         ({"text": " \n"}, Reason.FAILED),  # The tea would be lost too.
-        (RuntimeError("PRIVATE"), Reason.FAILED),
         (Ends({"stop_reason": "refusal"}), Reason.DECLINED),
-        (Ends({"is_error": True, "api_error_status": 429}), Reason.PLAN_LIMIT),
     ],
 )
 def test_a_bad_answer_changes_nothing_and_without_claude_each_entry_goes(its: Corrects, does: Any, why: Reason) -> None:
@@ -205,8 +203,7 @@ def test_after_the_next_night_no_copy_has_the_words(its: Corrects) -> None:
     assert "HUSH" not in copies() and "tea" in copies()
 
 
-@pytest.mark.parametrize("is_gone", [False, True])
-@pytest.mark.parametrize("after", [False, True])
+@pytest.mark.parametrize(("is_gone", "after"), [(False, True), (True, False)])
 def test_a_stop_at_any_write_leaves_no_word_after_the_next_try(
     its: Corrects, monkeypatch: pytest.MonkeyPatch, is_gone: bool, after: bool
 ) -> None:

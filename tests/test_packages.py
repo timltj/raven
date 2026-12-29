@@ -4,8 +4,6 @@
 import ast
 from pathlib import Path
 
-import pytest
-
 SRC = Path(__file__).parents[1] / "src"
 MAY_IMPORT = {
     "raven_interface": {"raven_interface"},
@@ -26,15 +24,12 @@ def imported(source: str) -> set[str]:
     return {name for name in found if name.startswith("raven")}
 
 
-def test_each_package_has_its_rule() -> None:
+def test_each_package_imports_only_what_it_may() -> None:
     assert {path.parent.name for path in SRC.glob("*/__init__.py")} == MAY_IMPORT.keys()
-
-
-@pytest.mark.parametrize("package", MAY_IMPORT)
-def test_a_package_imports_only_what_it_may(package: str) -> None:
     wrong = {
         str(path.relative_to(SRC)): found
+        for package, may in MAY_IMPORT.items()
         for path in sorted((SRC / package).rglob("*.py"))
-        if (found := imported(path.read_text()) - MAY_IMPORT[package])
+        if (found := imported(path.read_text()) - may)
     }
     assert wrong == {}

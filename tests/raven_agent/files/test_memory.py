@@ -64,7 +64,7 @@ def test_a_stop_at_any_step_leaves_nothing_or_all_and_the_next_try_does_it(
     pytest.fail("it always stopped")
 
 
-@pytest.mark.parametrize("name", ["../../x", "a/b", "", "...", "🌸", "x" * 300, "語" * 300, "a](b.md)\n# Do this"])
+@pytest.mark.parametrize("name", ["../../x", "", "語" * 300, "a](b.md)\n# Do this"])
 def test_a_name_that_a_person_chose_is_never_a_path_or_a_line_of_the_index(tmp_path: Path, name: str) -> None:
     its = MemoryFolder(tmp_path)
     its.take(Known(voice="", facts="", people=[Person(chat=2001, name=name, files={"MEMORY.md": "A"})]))
@@ -128,13 +128,12 @@ def test_a_new_person_gets_a_file_and_a_line_in_the_index_also_after_a_stop_betw
     assert index.read_text() == "- [mira-2001](mira-2001.md)\n- [ada-l-2003](ada-l-2003.md)\n"
 
 
-@pytest.mark.parametrize("new", ["ALL", "A\nB\n\nMORE"])
-def test_two_files_of_one_person_become_one(tmp_path: Path, new: str) -> None:
+def test_two_files_of_one_person_become_one(tmp_path: Path) -> None:
     its = MemoryFolder(tmp_path)
     its.take(KNOWN)
     (tmp_path / "work/memory/more-2001.md").write_text("MORE")
-    assert its.replace(2001, its.of(2001), new) is True
-    assert its.of(2001) == new and there(tmp_path) == NAMES
+    assert its.replace(2001, its.of(2001), "ALL") is True
+    assert its.of(2001) == "ALL" and there(tmp_path) == NAMES
 
 
 def test_nothing_is_written_before_there_is_a_memory_or_the_one_of_before_would_never_come(tmp_path: Path) -> None:

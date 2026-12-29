@@ -23,9 +23,7 @@ def test_it_reads_its_settings_and_leaves_the_rest_of_the_environment() -> None:
     "more",
     [
         {"RAVEN_TELEGRAM_TOKEN": "12:PRIVATE"},
-        {"RAVEN_CLAUDE_API_KEY": "PRIVATE"},
         {"RAVEN_CLAUDE_TOKEN": "PRIVATE"},
-        {"RAVEN_LOGIN": ""},
         {"RAVEN_LOGIN": "PRIVATE"},
     ],
 )

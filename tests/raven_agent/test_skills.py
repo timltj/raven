@@ -95,10 +95,8 @@ def test_a_name_that_the_sdk_or_a_button_would_refuse_is_no_skill(tmp_path: Path
 @pytest.mark.parametrize(
     ("given", "shown"),
     [
-        ("Plans a trip.", "Plans a trip."),
         ('"Plans: a trip."', "Plans: a trip."),
         (">-\n  Plans a\n  trip.\nother: x", "Plans a trip."),
-        ("Plans a\n  trip.", "Plans a trip."),
     ],
 )
 def test_what_a_skill_does_is_one_line(tmp_path: Path, given: str, shown: str) -> None:

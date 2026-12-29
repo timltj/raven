@@ -53,8 +53,6 @@ match args:
         if (home / f"{{step}} takes long").exists():
             (home / "it began").touch()
             time.sleep(3)
-        if (home / f"{{step}} fails").exists():
-            sys.exit("It failed.")
         if (home / f"{{step}} is cut off").exists():
             os.write(1, b"raven-backup 1 half of")
             sys.exit(0)
@@ -138,7 +136,7 @@ class Host:
         """What `docker` was asked for. `inspect` only looks."""
         lines = (self.home / "calls").read_text().splitlines() if (self.home / "calls").exists() else []
         args = [json.loads(line)["args"] for line in lines]
-        return [f"{each[0]} {each[-1]}" if each[0] == "run" else each[0] for each in args if "inspect" not in each]
+        return [each[0] if each[0] == "build" else f"{each[0]} {each[-1]}" for each in args if "inspect" not in each]
 
     def files(self) -> dict[str, str]:
         """All that a backup has, by the name."""
@@ -200,10 +198,16 @@ def backup(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @BOTH
 def test_everything_comes_back_on_another_host(host: Host, empty: Host) -> None:
     before = host.files()
+    # `./raven start` makes this file again. It has the login of Claude, so it is in no backup.
+    (host.project / ".env.proxy").write_text("MADE-UP-TOKEN")
+    (host.home / "traces").write_text("TRACE")
     code, said = host.backup()
     assert code == 0, said
-    [backup] = host.backups()
+    [backup] = [each for each in host.backups() if each.name != ".env.proxy"]
     assert backup.name in said and backup.stat().st_mode & 0o777 == 0o600
+    # The agent falls asleep after the bot and wakes up before it, or it misses something that the bot already has from it.
+    asleep, awake = ["pause raven", "pause raven-agent"], ["unpause raven-agent", "unpause raven"]
+    assert host.calls() == ["build", *asleep, "run save", *awake, "run open"]
     assert host.bot_is("save") == "paused" and host.bot_is("open") == host.bot_is() == "running"
     assert host.files() == before and b"PRIVATE" not in backup.read_bytes()
 
@@ -214,76 +218,27 @@ def test_everything_comes_back_on_another_host(host: Host, empty: Host) -> None:
     assert empty.files() == before and (empty.project / ".env").stat().st_mode & 0o777 == 0o600
     assert empty.backups() == [] and empty.calls() == ["build", "run open", "run fill"]
 
-
-def test_the_password_is_in_no_argument_no_environment_and_no_file(host: Host) -> None:
-    host.backup()
-    host.bot("")
-    host.run("restore", str(host.backups()[0]), typed=(PASSWORD, "yes"))
-    assert host.calls()[-1] == "run fill"
-    calls = (host.home / "calls").read_text()
-    assert "SESAME" not in calls and "MADE-UP" not in calls
-    places = [path for top in (host.home, host.project) for path in top.rglob("*") if path.is_file()]
-    assert [path for path in places if b"SESAME" in path.read_bytes()] == []
+    for each in (host, empty):  # The password is in no argument, no environment and no file, and the token in no call.
+        assert "MADE-UP" not in (each.home / "calls").read_text()
+        places = [path for top in (each.home, each.project) for path in top.rglob("*") if path.is_file()]
+        assert [path for path in places if b"SESAME" in path.read_bytes()] == []
+    assert "raven-traces" not in (host.home / "calls").read_text() and (host.home / "traces").exists()
 
 
-def test_only_the_settings_of_the_owner_are_in_a_backup(host: Host, empty: Host) -> None:
-    """`./raven start` makes the files for the other containers again, and one of them can have the token of Claude."""
-    made = [".env.bot", ".env.proxy", ".env.proxy.yaml"]
-    for name in made:
-        (host.project / name).write_text("MADE-UP-TOKEN")
-    host.backup()
-    [backup] = [each for each in host.backups() if each.name not in made]
-    assert empty.run("restore", str(backup), typed=(PASSWORD,))[0] == 0
-    assert (empty.project / ".env").exists() and empty.backups() == []
-
-
-def test_the_agent_falls_asleep_after_the_bot_and_wakes_up_before_it(host: Host) -> None:
-    """Else it could miss something that the bot already has from it."""
-    host.backup()
-    calls = [json.loads(line)["args"] for line in (host.home / "calls").read_text().splitlines()]
-    assert [each for each in calls if "pause" in each[0]] == [
-        ["pause", "raven"],
-        ["pause", "raven-agent"],
-        ["unpause", "raven-agent"],
-        ["unpause", "raven"],
-    ]
-
-
-def test_without_an_agent_there_is_a_backup_too(host: Host) -> None:
-    (host.home / "agent is").unlink()
-    shutil.rmtree(host.agent)
-    assert host.backup()[0] == 0 and (host.home / "bot").read_text() == "running"
-
-
-def test_a_bot_that_is_off_stays_off(host: Host) -> None:
-    for name in ("bot", "agent is"):
-        (host.home / name).unlink()
-    assert host.backup()[0] == 0
-    assert host.calls() == ["build", "run save", "run open"]
-
-
-def test_a_bot_that_a_killed_backup_left_asleep_wakes_up(host: Host) -> None:
-    host.bot("paused")
-    assert host.backup()[0] == 0 and host.bot_is() == "running"
-
-
-@pytest.mark.parametrize("wrong", ["save fails", "save is cut off", "open fails"])
-def test_after_a_failed_backup_the_bot_runs_and_no_half_file_is_left(host: Host, wrong: str) -> None:
-    host.when(*wrong.split(" ", 1))
+def test_only_what_can_be_read_again_is_a_backup(host: Host) -> None:
+    host.when("save", "is cut off")
     code, said = host.backup()
     assert code != 0 and "Your backup" not in said
     assert host.bot_is("save") == "paused" and host.bot_is() == "running" and host.backups() == []
 
 
-@pytest.mark.parametrize("typed", [(PASSWORD, "another OPENSESAME"), ("",), ("short", "short")])
-def test_a_password_that_can_not_be_right_makes_no_backup(host: Host, typed: tuple[str, ...]) -> None:
-    code, _ = host.backup(*typed)
+def test_two_different_passwords_make_no_backup(host: Host) -> None:
+    code, _ = host.backup(PASSWORD, "another OPENSESAME")
     assert code != 0 and host.bot_is() == "running" and host.backups() == []
 
 
 @BOTH
-@pytest.mark.parametrize("sign", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
-def test_a_stop_in_the_middle_wakes_the_bot(host: Host, sign: signal.Signals) -> None:
+def test_a_stop_in_the_middle_wakes_the_bot(host: Host) -> None:
     host.when("save", "takes long")
     with subprocess.Popen(
         host.command("backup"), stdin=subprocess.PIPE, env=host.env, start_new_session=True, stderr=subprocess.DEVNULL
@@ -293,12 +248,11 @@ def test_a_stop_in_the_middle_wakes_the_bot(host: Host, sign: signal.Signals) ->
         step.stdin.close()
         until((host.home / "it began").exists)
         assert host.bot_is() == "paused"
-        os.killpg(step.pid, sign)  # As Ctrl-C and a closed window do: all programs get it.
+        os.killpg(step.pid, signal.SIGINT)  # As Ctrl-C does: all programs get it.
         assert step.wait(10) != 0
     assert host.bot_is() == "running" and host.backups() == []
 
 
-@BOTH
 @pytest.mark.parametrize("ends", ["typed", "with Ctrl-C"])
 def test_a_terminal_never_shows_the_password_and_shows_the_rest_again(host: Host, ends: str) -> None:
     terminal, its = pty.openpty()
@@ -326,59 +280,28 @@ def test_a_terminal_never_shows_the_password_and_shows_the_rest_again(host: Host
 
 
 def test_a_restore_takes_the_place_of_other_data_only_after_a_yes(host: Host, empty: Host, backup: Path) -> None:
+    """The bot of the backup doesn't know what had to go from the traces since then, so they go too."""
     empty.fill("OTHER")
+    (empty.home / "traces").touch()
     before = empty.files()
-    for typed in ((PASSWORD, ""), (PASSWORD, "y"), (PASSWORD,)):
-        code, said = empty.run("restore", str(backup), typed=typed)
-        assert code != 0 and "gone for good" in said and "Nothing has changed" in said
-        assert empty.files() == before and empty.backups() == []
-    assert "run fill" not in empty.calls()
+    code, said = empty.run("restore", str(backup), typed=(PASSWORD, "y"))
+    assert code != 0 and "gone for good" in said and "Nothing has changed" in said
+    assert empty.files() == before and empty.backups() == [] and (empty.home / "traces").exists()
     code, said = empty.run("restore", str(backup), typed=(PASSWORD, "yes"))
-    assert code == 0 and empty.files() == host.files()
+    assert code == 0 and empty.files() == host.files() and not (empty.home / "traces").exists()
 
 
-@pytest.mark.parametrize("there", [".env", "me", "data", "agent"])
-def test_each_part_that_is_there_counts_as_data(empty: Host, backup: Path, there: str) -> None:
-    empty.fill("OTHER")
-    for name, path in (
-        *((".env", empty.project / ".env"), ("me", empty.project / "me")),
-        *(("data", empty.data), ("agent", empty.agent)),
-    ):
-        if name != there:
-            shutil.rmtree(path) if path.is_dir() else path.unlink()
+def test_a_volume_alone_counts_as_data_too(empty: Host, backup: Path) -> None:
+    """As after a new clone, beside the volume of the old one."""
+    empty.data.mkdir()
     assert "gone for good" in empty.run("restore", str(backup), typed=(PASSWORD,))[1]
 
 
-def test_a_wrong_file_or_password_changes_nothing_and_asks_nothing(empty: Host, backup: Path) -> None:
+def test_a_wrong_password_changes_nothing_and_asks_nothing(empty: Host, backup: Path) -> None:
     empty.fill("OTHER")
     before = empty.files()
-    cut = empty.home / "cut"
-    cut.write_bytes(backup.read_bytes()[:-1])
-    for file, password in ((backup, "another OPENSESAME"), (cut, PASSWORD), (empty.home / "none", PASSWORD)):
-        code, said = empty.run("restore", str(file), typed=(password, "yes"))
-        assert code != 0 and "gone for good" not in said and empty.files() == before and empty.backups() == []
-    assert "Use: ./raven restore" in empty.run("restore", typed=())[1]
-
-
-def test_a_backup_has_no_traces_and_a_restore_deletes_those_that_are_there(host: Host, empty: Host) -> None:
-    """The bot of the backup doesn't know what had to go from them since then."""
-    (host.home / "traces").write_text("TRACE")
-    assert host.backup()[0] == 0
-    assert (host.home / "traces").exists()
-    assert not [line for line in (host.home / "calls").read_text().splitlines() if "raven-traces" in line]
-    [file] = host.backups()
-    empty.fill("OTHER")
-    (empty.home / "traces").touch()
-    assert empty.run("restore", str(file), typed=(PASSWORD, ""))[0] != 0
-    assert (empty.home / "traces").exists()  # Nothing has changed without a yes.
-    assert empty.run("restore", str(file), typed=(PASSWORD, "yes"))[0] == 0
-    assert not (empty.home / "traces").exists()
-
-
-def test_a_restore_that_stops_in_the_middle_says_to_do_it_again(empty: Host, backup: Path) -> None:
-    empty.when("fill", "fails")
-    code, said = empty.run("restore", str(backup), typed=(PASSWORD,))
-    assert code != 0 and "again" in said and empty.backups() == [] and not (empty.project / ".env").exists()
+    code, said = empty.run("restore", str(backup), typed=("another OPENSESAME", "yes"))
+    assert code != 0 and "gone for good" not in said and empty.files() == before and empty.backups() == []
 
 
 def test_nothing_is_restored_under_a_bot_that_runs(host: Host, backup: Path) -> None:

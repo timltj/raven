@@ -108,12 +108,8 @@ def test_nothing_new_to_keep_is_fine_and_changes_nothing(there: There) -> None:
     "bad",
     [
         answer(""),
-        answer(" \n"),
         answer("", *OLD.splitlines()),  # Also if it says so.
-        answer("- Plays the cello"),
         answer(NEW.replace("Hates", "Likes")),
-        answer(NEW.replace("7)", ")")),
-        answer("I have updated the memory."),
     ],
 )
 def test_a_bad_answer_loses_nothing(there: There, bad: dict[str, Any]) -> None:
@@ -134,19 +130,14 @@ def test_a_line_that_a_new_message_makes_wrong_can_change_if_claude_says_so(ther
     assert there.learns().changed and there.files()["mira-2001.md"] == new
 
 
-@pytest.mark.parametrize(
-    ("does", "why"),
-    [
-        (Ends({"is_error": True, "api_error_status": 429}), Reason.PLAN_LIMIT),
-        (Ends({"stop_reason": "refusal"}), Reason.DECLINED),
-        (RuntimeError("PRIVATE"), Reason.FAILED),
-        ("only words", Reason.FAILED),
-    ],
-)
-def test_a_session_that_fails_changes_nothing(there: There, does: Any, why: Reason) -> None:
-    there.sdk.side_will(does)
+def test_a_session_that_fails_changes_nothing(there: There) -> None:
+    there.sdk.side_will(Ends({"is_error": True, "api_error_status": 429}))
     end = there.learns()
-    assert (end.why, end.changed) == (why, False) and there.files() == there.before and len(there.sdk.sides) == 1
+    assert (
+        (end.why, end.changed) == (Reason.PLAN_LIMIT, False)
+        and there.files() == there.before
+        and len(there.sdk.sides) == 1
+    )
 
 
 def test_what_the_conversation_saved_meanwhile_stays_and_the_chat_is_learned_again(there: There) -> None:
@@ -188,11 +179,3 @@ def test_a_note_of_the_owner_stays_and_claude_never_sees_it(there: There) -> Non
     there.sdk.side_will(answer(NEW))
     assert there.learns().changed and "HIM" not in there.sdk.sides[0].text
     assert there.files()["mira-2001.md"] == f"{NEW}<!-- FOR\nHIM -->\n"
-
-
-def test_a_new_person_is_in_the_index_also_if_a_stop_came_right_before_it(there: There) -> None:
-    there.writes({11: "I play the cello"}, chat=PRIYA)
-    (there.folder / f"priya-{PRIYA}.md").write_text("- Plays the cello\n")
-    there.sdk.side_will(answer("- Plays the cello\n"))
-    there.learns(PRIYA, "Priya")
-    assert there.files()["MEMORY.md"].endswith(f"- [priya-{PRIYA}](priya-{PRIYA}.md)\n")

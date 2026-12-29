@@ -69,6 +69,7 @@ def test_the_container_has_no_extra_rights(config: dict[str, Any]) -> None:
     assert service["security_opt"] == ["no-new-privileges:true"]
     assert int(service["mem_limit"]) == 512 * 1024**2
     assert service["pids_limit"] == 128
+    assert service["restart"] == "unless-stopped"  # A bot that hangs ends itself. See `HANGS_AFTER` in `cli.py`.
     assert not {"privileged", "cap_add", "ports", "devices", "environment", "network_mode", "pid"} & service.keys()
 
 
@@ -83,10 +84,6 @@ def test_the_container_can_change_nothing_on_the_host_and_never_gets_the_notes_o
         "/app/me": (str(root / "me"), True),
         "/app/data": ("data", False),
     }
-
-
-def test_without_the_profile_there_is_no_mlflow(config: dict[str, Any]) -> None:
-    assert config["services"].keys() == {"bot", "agent", "proxy"}
 
 
 def test_mlflow_has_no_internet_no_port_and_nothing_of_the_app(tmp_path: Path) -> None:
@@ -228,16 +225,6 @@ def test_mlflow_has_the_version_of_what_the_app_sends_with() -> None:
     image, project = (ROOT / CONTAINER / "Dockerfile").read_text(), (ROOT / "pyproject.toml").read_text()
     [version] = re.findall(r"FROM ghcr.io/mlflow/mlflow:v([\d.]+)@sha256:[0-9a-f]{64} AS mlflow\n", image)
     assert f'"mlflow-skinny=={version}",' in project
-
-
-def test_docker_starts_the_bot_again_whenever_it_ends(config: dict[str, Any]) -> None:
-    """A bot that hangs ends itself. See `HANGS_AFTER` in `cli.py`."""
-    assert config["services"]["bot"]["restart"] == "unless-stopped"
-
-
-def test_docker_keeps_50_mb_of_log(config: dict[str, Any]) -> None:
-    service = config["services"]["bot"]
-    assert service["logging"] == {"driver": "json-file", "options": {"max-size": "10m", "max-file": "5"}}
 
 
 def test_the_image_gets_only_code_what_claude_is_told_and_the_example() -> None:

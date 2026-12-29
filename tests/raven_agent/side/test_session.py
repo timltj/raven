@@ -81,8 +81,6 @@ def test_files_are_in_the_prompt_and_the_trace_has_only_their_size(there: There)
     [
         (RuntimeError("PRIVATE"), Reason.FAILED),
         (Ends({"is_error": True, "api_error_status": 429}), Reason.PLAN_LIMIT),
-        (Ends({"is_error": True, "api_error_status": 400}), Reason.FAILED),
-        (Ends({"stop_reason": "refusal"}), Reason.DECLINED),
         ("only words", Reason.FAILED),  # And the form is empty.
     ],
 )

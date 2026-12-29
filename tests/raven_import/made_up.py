@@ -36,27 +36,26 @@ def packed(account: int, kind: int = 0) -> int:
     return account % 2**32 + kind * 2**32 + account // 2**32 * 2**35
 
 
-def forwarded(name: str, text: str, author: int = 555) -> str:
+def forwarded(name: str, text: str) -> str:
     """The content of a message that is a forwarded post."""
     return (
         '<div class="pull_left forwarded userpic_wrap"><img class="userpic" '
-        f'src="photos/author_{author}.jpg"/></div>'
+        'src="photos/author_555.jpg"/></div>'
         f'<div class="forwarded body"><div class="from_name">\n{html.escape(name)} '
         '<span class="date details" title="1 May 2020, 09:00:00">1 May 2020</span>\n</div>'
         f'<div class="text">\n{html.escape(text)}\n</div></div>'
     )
 
 
-def block(kind: str, href: str, title: str, status: str, thumb: str = "") -> str:
+def block(kind: str, href: str, title: str, status: str) -> str:
     """How Telegram for Mac writes what it shows with no picture of its own, and all that it left out. Without `href`,
     the file isn't in the export. From `mediaBlock` in
     https://github.com/TelegramOrg/telegram-macos/blob/master/packages/ChatExportUI/Sources/ChatExportUI/ChatExportHtmlWriter.swift"""
     tag, its = ("a", f' href="{html.escape(href)}"') if href else ("div", "")
-    fill = f'<img class="thumb pull_left" src="{thumb}">' if thumb else '<div class="fill pull_left"></div>'
     below = f'<div class="status details">{html.escape(status)}</div>\n' if status else ""
     return (
         f'<div class="media_wrap clearfix">\n<{tag} class="media clearfix pull_left{" block_link" if href else ""} '
-        f'media_{kind}"{its}>\n{fill}\n<div class="body">\n<div class="title bold">{html.escape(title)}</div>\n'
+        f'media_{kind}"{its}>\n<div class="fill pull_left"></div>\n<div class="body">\n<div class="title bold">{html.escape(title)}</div>\n'
         f"{below}</div>\n</{tag}>\n</div>\n"
     )
 
@@ -66,44 +65,20 @@ NOT_INCLUDED = "Not included, change data exporting settings to download."
 FOLDERS = {
     "photo": ("photos", "jpg"),
     "video": ("video_files", "mp4"),
-    "gif": ("gifs", "mp4"),
-    "video message": ("round_video_messages", "mp4"),
-    "sticker": ("stickers", "webp"),
-    "voice message": ("voice_messages", "ogg"),
-    "song": ("files", "mp3"),
     "file": ("files", "bin"),
 }
 
 
-def attached(kind: str, href: str, thumb: str, name: str, about: str) -> str:
-    """The part of a message with an attachment. `about` is its length or its size, as Telegram writes it. From
-    `renderMedia` in the same file."""
+def attached(kind: str, href: str, thumb: str, name: str) -> str:
+    """The part of a message with an attachment. From `renderMedia` in the same file."""
     main, small = html.escape(href or thumb), html.escape(thumb)
-    play = '<div class="video_play_bg"><div class="video_play"></div></div>'
-    play += f'<div class="video_duration details">{about}</div>' if about else ""
-    if kind == "photo":
-        if not href:
-            return block("photo", "", "Photo", NOT_INCLUDED)
+    if kind == "photo" and href:
         return f'<a class="photo_wrap clearfix pull_left" href="{main}"><img class="photo" src="{main}"></a>\n'
-    if kind == "sticker":
-        if not main:
-            return block("photo", "", f"Sticker {name}".strip(), "")
-        return f'<a class="sticker_wrap clearfix pull_left" href="{main}"><img class="sticker" src="{main}"></a>\n'
-    if kind in ("video", "video message"):
-        if not thumb:
-            missing = NOT_INCLUDED if kind == "video" and not href else ""
-            return block("video", href, kind.capitalize(), about or missing)
-        its = "video_file_wrap clearfix pull_left" + (" round" if kind == "video message" else "")
+    if kind == "video" and thumb:
+        play = '<div class="video_play_bg"><div class="video_play"></div></div>'
+        its = "video_file_wrap clearfix pull_left"
         return f'<a class="{its}" href="{main}"><img class="video_file" src="{small}">{play}</a>\n'
-    if kind == "gif":
-        if not thumb:
-            return block("video", href, "GIF", "" if href else NOT_INCLUDED)
-        return f'<a class="animated_wrap clearfix pull_left" href="{main}"><img class="animated" src="{small}"></a>\n'
-    if kind == "voice message":
-        return block("voice_message", href, "Voice message", about)
-    if kind == "song":
-        return block("audio_file", href, name or "Audio", about)
-    return block("file", href, name or "File", about, thumb)
+    return block(kind, href, name or kind.capitalize(), "" if href else NOT_INCLUDED)
 
 
 @dataclass
@@ -130,7 +105,6 @@ class Export:
 
     def __init__(self) -> None:
         self.id = EXPORT_ID
-        self.owner = OWNER
         self.owner_has_no_photo_in: set[int] = set()  # In these chats.
         self.chats: dict[int, Chat] = {}
         self.page_size = 1000
@@ -156,7 +130,6 @@ class Export:
         content: bytes | None = None,
         preview: bytes | None = None,
         name: str = "",
-        about: str = "",
         text: str = "",
     ) -> str:
         """A message with an attachment in the chat with a person. Without `content`, Telegram left it out. Returns its
@@ -171,7 +144,7 @@ class Export:
         if preview is not None:
             chat.files[thumb] = preview
         said = f'<div class="text">\n{html.escape(text)}\n</div>\n' if text else ""
-        its = attached(kind, path if content is not None else "", thumb, name, about)
+        its = attached(kind, path if content is not None else "", thumb, name)
         chat.said.append(Said(number, sender, when, f"{its}{said}"))
         return path
 
@@ -203,7 +176,7 @@ class Export:
                 f'<div class="message default clearfix{" joined" if joined else ""}" id="message{each.number}">'
             )
             if not joined:
-                sender = packed(self.owner) if each.sender == OWNER else packed(each.sender, chat.kind)
+                sender = packed(OWNER) if each.sender == OWNER else packed(each.sender, chat.kind)
                 photo = f'<img class="userpic" src="photos/author_{sender}.jpg"/>'
                 has_photo = not owner_has_no_photo if each.sender == OWNER else chat.has_photo
                 parts.append(f'<div class="pull_left userpic_wrap">{photo if has_photo else NO_PHOTO}</div>')
@@ -224,11 +197,10 @@ def encrypt(
     folder: Path,
     pages: Mapping[str, str | bytes],
     part_size: int = 1 << 20,
-    index: object = None,
     export_id: bytes = EXPORT_ID,
     sizes: Mapping[bytes, int] | None = None,
 ) -> None:
-    """Write an export with these files and a photo. `index` replaces the list of the files."""
+    """Write an export with these files and a photo."""
     folder.mkdir()
     salt = b"s" * 16
     master = hashlib.pbkdf2_hmac("sha256", PASSWORD.encode(), salt, 1000)
@@ -252,7 +224,7 @@ def encrypt(
     for number, (name, text) in enumerate(pages.items(), start=1):
         file_id, data = f"{number:016x}", text.encode() if isinstance(text, str) else text
         files.append([name, file_id, (sizes or {}).get(data, len(data)), write(file_id, data)])
-    listed = json.dumps(index or {"v": 1, "entry": "messages.html", "files": files}).encode()
+    listed = json.dumps({"v": 1, "entry": "messages.html", "files": files}).encode()
     config = {
         "format": 1,
         "export": export_id.hex(),
@@ -361,11 +333,6 @@ class Move:
             assert "REFUSED" not in self.run(step)
             if step == "list":
                 self.owner_checks(*stay_out)
-
-    def start_again(self) -> None:
-        """Without a list and a new volume."""
-        shutil.rmtree(self.people.parent)
-        shutil.rmtree(self.data)
 
     def start(self, data: Path | None = None, **settings: str) -> World:
         """The app starts on the new volume, and the owner pairs their account and connects the bot, as anyone does."""

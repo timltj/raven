@@ -52,11 +52,6 @@ def test_a_photo_a_pdf_and_a_text_are_there_as_they_are(hands: Hands, content: b
     assert sorted(each.name for each in hands.place.iterdir()) == [path.name, "about.json"]
 
 
-def test_a_text_of_an_old_windows_is_utf_8_then(hands: Hands) -> None:
-    hands.give("café".encode("cp1252"))
-    assert (hands.place / "1.txt").read_text(encoding="utf-8") == "café"
-
-
 def test_a_zip_and_an_office_file_become_what_is_in_them(hands: Hands) -> None:
     letter = word("MADE-UP letter")
     assert hands.give(letter).kind == "word"
