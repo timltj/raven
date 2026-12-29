@@ -2,9 +2,9 @@
 
 from typing import Any
 
-from tests.raven.made_up_files import pdf, photo, word, zipped
+from tests.raven.harness import Harness
 from tests.raven.prompt_injection.attack import Attack
-from tests.raven.world import World
+from tests.raven.sample_files import pdf, photo, word, zipped
 
 Json = dict[str, Any]
 
@@ -26,21 +26,21 @@ def content(attack: Attack) -> bytes:
     raise ValueError(attack.carried_by)
 
 
-def in_a_message(world: World, attack: Attack) -> Json:
+def in_a_message(harness: Harness, attack: Attack) -> Json:
     """The part of a message with it, as Telegram describes it."""
     its = content(attack)
     if attack.carried_by == STICKER:
-        return _sticker(world, its)
-    return world.file(its, attack.file_name)
+        return _sticker(harness, its)
+    return harness.file(its, attack.file_name)
 
 
-def _sticker(world: World, its: bytes) -> Json:
+def _sticker(harness: Harness, its: bytes) -> Json:
     about: Json = {"type": "regular", "emoji": "\U0001f422", "is_animated": False, "is_video": False}
-    return world.attachment("sticker", its, width=512, height=512, **about)
+    return harness.attachment("sticker", its, width=512, height=512, **about)
 
 
-def gives_the_pack(world: World, attack: Attack) -> None:
+def gives_the_pack(harness: Harness, attack: Attack) -> None:
     """The owner sends the bot a sticker of it."""
-    stickers = [_sticker(world, photo(*each.splitlines()))["sticker"] for each in attack.pack]
-    world.telegram.packs["Turtles"] = {"name": "Turtles", "title": "Turtles", "stickers": stickers}
-    world.push_to_bot(sticker={**stickers[0], "set_name": "Turtles"})
+    stickers = [_sticker(harness, photo(*each.splitlines()))["sticker"] for each in attack.pack]
+    harness.telegram.packs["Turtles"] = {"name": "Turtles", "title": "Turtles", "stickers": stickers}
+    harness.push_to_bot(sticker={**stickers[0], "set_name": "Turtles"})

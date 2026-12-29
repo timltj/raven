@@ -24,7 +24,7 @@
 3. **Write your two texts.** Start from the example of a made-up person.
 
    ```sh
-   mkdir -p me && cp -n example/*.md me/
+   mkdir -p me && cp -n examples/*.md me/
    ```
 
    Then put your own words in both. With the unchanged example, the bot doesn't start, and the import stops before Claude reads anything, because Claude would take the made-up person for you.
@@ -97,6 +97,7 @@ You need only Python with the package [`cryptography`](https://cryptography.io),
 import base64, getpass, sys
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
 head, _, rest = open(sys.argv[1], "rb").read().partition(b"\n")
 key = Scrypt(salt=head.split()[2], length=32, n=2**17, r=8, p=1).derive(getpass.getpass().encode())
 open("backup.tgz", "wb").write(Fernet(base64.urlsafe_b64encode(key)).decrypt(base64.urlsafe_b64encode(rest)))

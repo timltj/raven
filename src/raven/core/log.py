@@ -23,7 +23,7 @@ RUN_ID = re.compile(r"[0-9a-f]{6}")
 PLACES = 3  # Of an error.
 
 
-class NotLoggable(Exception):
+class NotLoggableError(Exception):
     """A bug: something that is no number, yes or no, or word of the app was on its way to the log."""
 
 
@@ -49,7 +49,7 @@ class Log:
         """A log for one run of Claude: all of its events have the same id. Without an id, it is a new run.
         The conversation is about no chat."""
         if run_id and not RUN_ID.fullmatch(run_id):
-            raise NotLoggable("this is no id of a run")
+            raise NotLoggableError("this is no id of a run")
         log = Log(self._write, self._clock, self._secret, self._lowest, self._on_error)
         log._chat, log.run_id = chat, run_id or secrets.token_hex(3)
         return log
@@ -84,7 +84,7 @@ def _written(name: str, value: object) -> str:
         return value.value
     if isinstance(value, int | float) and abs(value) < MOST:
         return str(value if isinstance(value, int) else round(value, 4 if abs(value) < 1 else 2))
-    raise NotLoggable(f"the field {name} has a value of the type {type(value).__name__}")
+    raise NotLoggableError(f"the field {name} has a value of the type {type(value).__name__}")
 
 
 def _places(error: BaseException) -> str:

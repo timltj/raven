@@ -1,6 +1,6 @@
 """The trace of a run: what Claude got, each step with its time, the answer and the cost. And what became of its draft.
 
-It has the real text, so it goes only to the MLflow of the owner (`to_mlflow.py`), and never to the log.
+It has the real text, so it goes only to the MLflow of the owner (`mlflow_exporter.py`), and never to the log.
 """
 
 from collections.abc import Mapping
@@ -39,7 +39,7 @@ class Trace:
     why: str  # Why it gave no answer, as in the log. Empty if it gave one.
     run: str  # The code in the log, so that a line there leads here.
     chats: tuple[str, ...]  # The codes of all chats whose words can be in here, or only `ALL`.
-    as_of: int  # The number of its work. See `forgotten.py`.
+    as_of: int  # The number of its work. See `deletion.py`.
     session: str
     model: str
     effort: str

@@ -7,9 +7,9 @@ import pytest
 from claude_agent_sdk import ClaudeAgentOptions
 
 from raven.cards.reactions import ALLOWED
-from raven_agent.files.memory import MemoryFolder
 from raven_agent.prompt import CARDS
 from raven_agent.skills import DRAFTING, OF_THE_SDK, STICKERS, Skills, as_text
+from raven_agent.storage.memory import MemoryFolder
 from raven_interface.work import Settings
 from tests.raven_agent.test_sdk import options
 

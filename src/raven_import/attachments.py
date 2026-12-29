@@ -9,15 +9,15 @@ An attachment is from a stranger. Here nothing opens one: it is stored as it is,
 agent opens it as any other, when Claude needs it.
 """
 
-from raven.chats.chats import Chats
-from raven.chats.files import MOST_BYTES, MOST_NAME, size_in_words
-from raven.chats.imported import put
+from raven.chats.attachments import MOST_BYTES, MOST_NAME, size_in_words
+from raven.chats.imported_attachments import put
 from raven.chats.state import File
+from raven.chats.store import ChatStore
 from raven.core.events import FileIs, FileKind
-from raven.core.files import Record
-from raven_agent.files.opener import what_is
+from raven.core.storage import Record
+from raven_agent.storage.opener import what_is
+from raven_import.decryption import EncryptedExport, Entry
 from raven_import.export import Attachment
-from raven_import.sealed import Entry, Sealed
 
 MOST_PREVIEW = 1 << 20  # Bytes. A real one has a few thousand.
 ONLY_SOUND = {FileKind.VOICE_MESSAGE, FileKind.SONG}  # Nobody can listen to it, so its length and its title are enough.
@@ -56,11 +56,11 @@ def size_of(found: Attachment) -> int:
     return its + (found.preview.size if found.preview and found.preview.size <= MOST_PREVIEW else 0)
 
 
-def bring(sealed: Sealed, chats: Chats, chat: int, number: int, found: Attachment) -> tuple[File, Count]:
+def bring(sealed: EncryptedExport, chats: ChatStore, chat: int, number: int, found: Attachment) -> tuple[File, Count]:
     """Store the attachment of a message of this chat. The `File` describes it, also if it isn't there."""
 
     def text(value: str) -> str:
-        return chats.scrub(chat, " ".join(value.split()))[:MOST_NAME]
+        return chats.redact(chat, " ".join(value.split()))[:MOST_NAME]
 
     def store(content: bytes | None, is_preview: bool = False) -> str:
         return "" if content is None else put(chats.folder(chat), number, content, is_preview)
@@ -91,7 +91,7 @@ def bring(sealed: Sealed, chats: Chats, chat: int, number: int, found: Attachmen
     return about.with_new(id=store(content), preview=store(small, is_preview=True)), count
 
 
-def _content(sealed: Sealed, file: Entry | None, most: int) -> bytes | None:
+def _content(sealed: EncryptedExport, file: Entry | None, most: int) -> bytes | None:
     return sealed.content(file, most) if file else None
 
 

@@ -4,8 +4,8 @@ import os
 
 import pytest
 
-from tests.raven.world import OWEN
-from tests.raven_import.made_up import Move
+from tests.raven.harness import OWEN
+from tests.raven_import.fake_export import Move
 
 
 class Stopped(BaseException):

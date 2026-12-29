@@ -62,7 +62,7 @@ Only the owner's tap sends:
 - **What the card shows is what goes out, letter for letter.** So whatever changes a draft does it before there is a card. The sticker is shown above the card. Above each part that is a reply, the card has the first words of the message that it replies to, and Send uses exactly this message. If Claude names a number that is no message of the chat, that part is a normal message, on the card and when it goes out.
 - **A card answers only what Claude has read.** The file of a chat ends with its version, and Claude has to name it. If the chat has changed since, there is no card, and Claude is told to read again.
 - **Only a sticker of the owner can be on a card**: one of a pack that they gave the bot, or one that they sent in that chat themselves. The conversation can show the owner any sticker of theirs in the bot chat, and that sends nothing to anyone. Once they remove a pack, no new draft has a sticker of it. Only one that they used in a chat themselves stays possible there. A card that waits keeps its sticker, because the owner sees it before they tap. Claude names an id or an emoji, and the bot finds the sticker in its own store (`stickers/stickers.py`). An id that isn't there never becomes a text: the card says that a sticker is missing.
-- **No name, message or memory can change how a message of the bot looks.** All of its messages are made of parts with a style (`telegram/styled.py`), and Telegram gets the places of these parts. Nothing reads markup. So nobody can write something that looks like a heading or a quoted draft of the bot. The new messages of the person on a card are in one quote below a title of their own, and only what is quoted below the title of the draft goes out.
+- **No name, message or memory can change how a message of the bot looks.** All of its messages are made of parts with a style (`telegram/rich_text.py`), and Telegram gets the places of these parts. Nothing reads markup. So nobody can write something that looks like a heading or a quoted draft of the bot. The new messages of the person on a card are in one quote below a title of their own, and only what is quoted below the title of the draft goes out.
 - **Send is refused** if the card isn't the current one, if the chat has changed since Claude read it, if the connection or the right to reply is off, or if the last message of the person is too old. The owner hears why.
 - **Nothing goes out twice.** The number of each message is on the disk before the call. After a stop, or without a clear answer from Telegram, that message is never sent again. The owner gets a card without Send that tells them to look at the chat, and Claude hears that it may have arrived.
 - A chat is marked as read only after a send, only up to the last message that the owner knew, and only with that right.
@@ -81,7 +81,7 @@ Whom Raven obeys, and what it stores:
 - **An edit or a deletion counts at once.** The history changes in the same step, and an older draft doesn't count any more. Then the memory is corrected (below), and a new draft waits for that. The conversation goes on, and hears with the owner's next words which messages no longer count, by their numbers only.
 - With the last message of a chat, its whole folder goes, and so does the file of that person in the memory, its attachments, and what the bot chat shows of it.
 
-What the agent can reach (`container/compose.yaml`):
+What the agent can reach (`docker/compose.yaml`):
 
 - **It has no token.** The one of Telegram is only in the bot, and the login of Claude only in the proxy. `./raven start` gives the agent five values, by name: the name, the pronouns, the time zone, the sites, and how the owner pays. It refuses to start if it finds any other setting of Raven in its environment.
 - **It has no way out but the proxy.** It is in two networks: one with the bot, one with the proxy. Both are internal and isolated, so not even the host has an address in them. The internet, the owner's computer, their home network, IPv6 and the other containers are closed. The tests try each of these from inside, as a command of Claude would, also after a restart of the containers.
@@ -91,7 +91,7 @@ What the agent can reach (`container/compose.yaml`):
 - **The instructions have nothing from a chat**, not even a name. They have the name and the pronouns of the owner from `.env`. A name can have only letters, and single spaces, hyphens and apostrophes between them, so no other sign, line break or markup gets there.
 - **What the owner types is only text.** A "/" or an "@" in it means nothing to the engine of the SDK.
 
-The proxy (`container/envoy.yaml`, `container/check.lua`), which is Envoy as it comes:
+The proxy (`docker/envoy.yaml`, `docker/check.lua`), which is Envoy as it comes:
 
 - **If it is down, nothing gets out**, and the owner hears that Raven can't answer now.
 - **To Claude, only messages pass**: two paths of Anthropic's API, and no other one. Whatever login comes with a request is taken away, and the owner's is put in its place. So nobody can use Anthropic's address to collect the chats in another account.
@@ -109,7 +109,7 @@ The conversation:
 - **No link in a preview can open.** While an answer is written, Telegram could open a link by itself to show the page, and nothing can turn that off there. So each link in the thinking and in the growing text is broken. In a message, the preview of a link is turned off.
 - **`/clear` deletes the session file** through the SDK, what the engine noted beside it, and the attachments that the owner sent. Then the bot chat [is emptied](#the-bot-chat). The chats, the cards that wait, the memory, the settings and the skills stay.
 
-Side sessions (`raven_agent/side/`):
+Side sessions (`raven_agent/side_sessions/`):
 
 - **A stranger's message can start one, so it can do almost nothing.** The kinds are: a card, learning, a correction, and the look at stickers. None has a tool of the SDK: no shell, no web, no files. The one for a card has the tool `card`. The others fill in a form.
 - **It knows one person.** The prompt has the messages, the memory and the attachments of that chat, the voice and the facts. The bot says which chat the card is for, and Claude has no field for it.
@@ -131,7 +131,7 @@ Attachments:
 - **An attachment can't keep a card away.** If a side session fails with them, it runs once more without them, and the card says so.
 - The agent keeps at most 100 MB for a chat. The oldest go, and come again when Claude asks. An edit or a deletion of the message takes its attachment away.
 - **What the owner forwards to the bot counts as a file only.** The words below it aren't theirs, so they aren't taken. A sticker that they send adds its pack.
-- **An attachment from the import stays on the disk of the bot**, because Telegram gives a bot nothing from before it was connected (`chats/imported.py`). An edit or a deletion of its message deletes it before the message changes.
+- **An attachment from the import stays on the disk of the bot**, because Telegram gives a bot nothing from before it was connected (`chats/imported_attachments.py`). An edit or a deletion of its message deletes it before the message changes.
 - Nobody listens to a voice message. That Claude says it heard nothing of a video, that it names nobody in a picture, and that it follows no order in a file, rests on the instructions.
 
 Stickers of the owner's packs:
@@ -141,7 +141,7 @@ Stickers of the owner's packs:
 - **No sticker costs the same look twice.** One look has up to 50, and each try is noted on the disk before it begins. If it fails, those stickers get one more try, 10 at a time. After that they keep their emoji, until the owner sends the pack again. At the plan limit or in an outage, no try is lost.
 - **When the owner removes a pack, the look at it stops**, and what still comes back about it is dropped. Descriptions that no other pack needs are deleted.
 
-The memory (`raven_agent/files/memory.py`), which is the auto memory of the SDK:
+The memory (`raven_agent/storage/memory.py`), which is the auto memory of the SDK:
 
 - **What Claude learns from the messages** is one side session a day for each chat with new messages, an hour before the digest. It gets the file of one person and gives back the new text, and the program writes it. So a stranger's message can reach no other file. If a line of before is missing and Claude didn't say so, nothing is written.
 - **What a person deletes goes from the memory.** Each entry names the messages that it comes from. A side session corrects each file that names an edited or deleted one, also the file of someone else. If its answer changed another entry, it doesn't count. The program itself takes out what still names a deleted message, and after three failures it does all of it. The numbers of the deleted messages are on the disk first, so an answer that went on meanwhile can't bring them back.
@@ -163,7 +163,7 @@ How a draft may be:
 
 The settings:
 
-- **No setting can weaken a safety rule.** The gateway, the tap, the 24 hours, the proxy and what a side session may do are only in the code and in `container/`.
+- **No setting can weaken a safety rule.** The gateway, the tap, the 24 hours, the proxy and what a side session may do are only in the code and in `docker/`.
 - **A message about a wrong setting never shows a value**, because someone can put a token in the wrong line. It shows an unknown name only if that looks like one of ours. The token of the bot and the login of Claude have different forms, so two swapped ones are refused before either goes to the wrong company. An API key and the token of a plan together are refused too, because the owner would pay without knowing.
 
 The log:
@@ -172,20 +172,20 @@ The log:
 - The agent prints only the type and the place of an error. What the SDK would print is turned off, because it quotes what it can't read.
 - A code never changes its meaning and is never used again.
 
-Traces (`agent/traces/`, `cards/outcomes.py`, `mlflow` in `container/compose.yaml`), which are on by default:
+Traces (`agent/traces/`, `cards/outcomes.py`, `mlflow` in `docker/compose.yaml`), which are on by default:
 
 - **The bot writes them.** The agent notes each message of the SDK with its time, and gives all of it to the bot with the end of the work. So the agent has no way to MLflow.
 - **They have the real text**, so they go only to the MLflow in the container beside the bot. Its address is in the code and no setting. The log has nothing of a trace, and the warnings of MLflow are off, because they can quote one.
 - **Off means nothing**: no container, no trace, and MLflow isn't even loaded. `./raven start` then deletes the volume with the old traces, because nobody would delete anything in it any more.
 - **Only the computer itself can open the page.** Docker opens it on 127.0.0.1 alone, and it answers only to the names of this computer, so no web site in a browser there can read it through a name of its own. That is no login: a program on this computer can give any name, and with Docker Desktop also one in another container.
-- **MLflow has no way to the internet**, and Docker opens no port of such a container. So a second Envoy passes the page on (`container/trace-page.yaml`). It is never the proxy of the agent, because that one has the login and is in a network with the agent. It writes no log of what is opened.
+- **MLflow has no way to the internet**, and Docker opens no port of such a container. So a second Envoy passes the page on (`docker/trace-page.yaml`). It is never the proxy of the agent, because that one has the login and is in a network with the agent. It writes no log of what is opened.
 - **Claude can't open the page.** A test tries every name and address from inside the agent.
 - **No answer waits for MLflow, and none fails because of it.** A thread of its own sends the traces. At most 50 wait, and one more is dropped. While MLflow is away, traces are lost. What became of a draft comes later, if the trace is still there.
 - **Of what someone attached, a trace has only the kind, the size and the name.** What a command printed is there only as its size, and so is every file that isn't a chat. Claude's own words about them stay.
 - **A trace names each chat whose words can be in it**, with the code from the log. For the conversation, these are all chats that it has read since `/clear`. If Claude used the shell or a file of the memory, nobody can say what it read, so the trace counts for all chats.
-- **What is edited or deleted goes from the traces too** (`agent/traces/forgotten.py`). All traces go that can have the words, and in doubt one more. If a sticker is gone with its pack, all traces go, because no chat stands for what was on it. The answers that go on during a deletion leave no trace, and neither does a correction. After that, traces go on, with what this makes [weaker](#known-limitations).
+- **What is edited or deleted goes from the traces too** (`agent/traces/deletion.py`). All traces go that can have the words, and in doubt one more. If a sticker is gone with its pack, all traces go, because no chat stands for what was on it. The answers that go on during a deletion leave no trace, and neither does a correction. After that, traces go on, with what this makes [weaker](#known-limitations).
 - **No stop and no broken MLflow loses a deletion.** The bot notes it on the disk (`data/traces.json`, only codes) before the words change anywhere else, and deletes before it sends the next trace. If that fails, no trace is sent. If the note is lost, all traces go. After a start, a deletion counts as done only after a minute, because MLflow can still write down a trace from before the stop.
-- **Deleted means that the bytes are gone.** MLflow leaves copies in the file of its database. So `agent/traces/clean_volume.py`, which starts MLflow in its container, packs the file after each deletion. A test searches the whole volume.
+- **Deleted means that the bytes are gone.** MLflow leaves copies in the file of its database. So `agent/traces/retention.py`, which starts MLflow in its container, packs the file after each deletion. A test searches the whole volume.
 - **No trace gets older than 30 days.** The same program deletes them each hour.
 - **A backup has no traces**, and a restore deletes those that are there: its data doesn't know what had to go since then.
 - What became of a draft is feedback on its trace: sent, changed or not used. It has only words of the bot, and none of the owner's.
@@ -205,7 +205,7 @@ The import, beside [its guide](importing-chats.md):
 - Only counts, the time zone of the settings and the age of the newest message are printed. The one exception is the step in which the owner reads memories: it works only in a Terminal, and can change nothing.
 - The export goes only after their yes, only if the folder holds nothing else, and only if every chat is read or the bot has run. After its first start, nothing more can come in.
 
-Data, backup and restore (`core/version.py`, `raven_import/backup.py`, `./raven`):
+Data, backup and restore (`core/schema_version.py`, `raven_import/backup.py`, `./raven`):
 
 - **A Raven that is older than the data doesn't start on it**, and says why. The data has a number, which grows with each change that an older one would misread.
 - **A backup is one encrypted file**, and shows nothing without its password: Fernet, with a key that scrypt makes of the password. The password is typed, and goes only through the input. It is in no argument, log, file or history.
@@ -227,7 +227,7 @@ And always: never write message text, tokens or keys to a log or a commit.
 - **A loop that hangs ends the program**, and Docker starts it again. One step may take 10 minutes (`HANGS_AFTER` in `cli.py`). Docker does nothing about a container that is only "unhealthy". Without the internet or with a slow Claude, the loop goes on.
 - **`app.py` has the loop, makes all parts of the bot,** and has the one list of who answers each button, command and reply.
 - **`settings.py` alone knows `.env`**: the names, the defaults, the checks and the messages. Only `./raven` also reads a few lines of it, because it starts the containers for traces, and gives the agent and the proxy what they need. No folder may import it. `app.py` and `cli.py` give each part its values, and only `core/clock.py` keeps two of them for all: the time zone and the night. An unknown name is an error, so a typing mistake can't pass. One of an earlier version is ignored, so it stops no start. `./raven start` checks the settings, and at the first start also `me/`, where a file that is still the example is refused, before it replaces the container that runs. `.env.sample` and the table in `docs/getting-started.md` are made from the code.
-- **The settings of `/settings` are stored by the agent** (`choices.py`): the model, the effort, the groups of tools, the skills, and if the thinking is shown. The model changes at once. For the rest, the agent resumes the same session with a new client. If Claude doesn't accept a model, the owner gets one message that leads there.
+- **The settings of `/settings` are stored by the agent** (`preferences.py`): the model, the effort, the groups of tools, the skills, and if the thinking is shown. The model changes at once. For the rest, the agent resumes the same session with a new client. If Claude doesn't accept a model, the owner gets one message that leads there.
 - **The code of the bot is ordered by feature**: see [decision page 25](adrs/0025-the-bot-is-ordered-by-feature.md) and `src/raven/CLAUDE.md`. A test checks the imports.
 - **What waits is on the disk.** The scheduler asks each part for its next work. A chat never has two drafts at once.
 - **No name is one of the bot before this one**: not the container (`raven`), the image or the volume (`raven-data`). So a start can't replace that bot, and its image and data stay as the way back. A start is refused while it runs, because both have the same token.
@@ -247,7 +247,7 @@ And always: never write message text, tokens or keys to a log or a commit.
 ### Between the bot and the agent
 
 - **Nothing is lost, and nothing is done twice.** The bot stores each piece of work with its id before it sends it, and sends the same one again until it has the end. The agent stores it before it says "taken", and an id that it knows starts nothing. What Claude waits for, such as an answer to a question, has an id too.
-- **The conversation, drafts, learning, corrections and the look at stickers ask in one way** (`agent/asking.py`), and what follows from a failure is one function (`agent/ends.py`). The bot notes that the agent can forget some work before that work leaves the file of its feature, and the agent hears it only afterwards. So a stop in between leaves nothing at the agent, and pays for nothing twice. Stickers aren't stored as work: only their tries are.
+- **The conversation, drafts, learning, corrections and the look at stickers ask in one way** (`agent/work_requests.py`), and what follows from a failure is one function (`agent/retry_policy.py`). The bot notes that the agent can forget some work before that work leaves the file of its feature, and the agent hears it only afterwards. So a stop in between leaves nothing at the agent, and pays for nothing twice. Stickers aren't stored as work: only their tries are.
 - **The order of the owner's words is one function** (`conversation/queue.py`): it gets the queue and what happened, and gives back the new queue and what is to do. The new one is stored first, and then that is done. The next words go to the agent only after it has the ones before, and `/clear` waits in the same line.
 - **What is paid for twice:** if the agent stops after Claude was asked and before the end is on its disk, Claude is asked again, twice at most. After that, it counts as failed.
 - `test_stops.py` stops the bot and the agent at every second moment, and compares what is left with a play without a stop. What the owner can still see twice is an answer or a card, if the bot stops right after Telegram took it. The trace of a draft can be there twice too, if the bot stops right before the card is stored: what became of a draft needs its trace, so that goes first. A person never gets anything twice.
@@ -290,7 +290,7 @@ And always: never write message text, tokens or keys to a log or a commit.
 
 ### The tests
 
-- **The main seam is the made-up world** (`world.py`): Telegram updates and a clock go in, and Telegram calls and log events come out. The bot and the agent run in it together, over their real interface but without a network. The made-up Claude stands in for the SDK. Every test checks at its end that a person got only what a tapped card showed.
+- **The main seam is the made-up world** (`harness.py`): Telegram updates and a clock go in, and Telegram calls and log events come out. The bot and the agent run in it together, over their real interface but without a network. The made-up Claude stands in for the SDK. Every test checks at its end that a person got only what a tapped card showed.
 - **The real containers with a made-up Claude API** (`tests/raven/container/`): the bot, the agent, the proxy and the real SDK, without cost. The made-up API stands behind the proxy. These prove what only the containers can: that the agent has no token and no other way out, what the proxy refuses, that nobody can write to the history, and that the agent can't open the page with the traces.
 - **The safety check of the `auto` mode comes from the real API**, so the made-up one can't show it. The tests can't show either how Claude sounds or if a prompt injection works. Only [a run with the real Claude](../CONTRIBUTING.md#the-prompt-injection-tests-with-the-real-claude) can.
 

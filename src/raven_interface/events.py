@@ -136,7 +136,7 @@ class ShowStickers(Sent):
 
 class FileWanted(Sent):
     """Claude needs an attachment that isn't there, and only the bot can download it. The bot gives it with a `PUT`, as all
-    others (`files.py`), and then says with an `Answer` that it is there."""
+    others (`attachments.py`), and then says with an `Answer` that it is there."""
 
     kind: Literal["file_wanted"] = "file_wanted"
     id: str

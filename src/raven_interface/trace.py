@@ -8,7 +8,7 @@ from typing import Any
 
 from raven_interface.work import Sent
 
-CHATS = "/chats"  # In the container of the agent: a file for each chat, and an index. See `container/compose.yaml`.
+CHATS = "/chats"  # In the container of the agent: a file for each chat, and an index. See `docker/compose.yaml`.
 CLAUDE = "Claude"  # The name of a step in which Claude itself works. All others have the name of their tool.
 
 

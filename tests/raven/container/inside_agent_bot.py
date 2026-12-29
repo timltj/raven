@@ -2,7 +2,7 @@
 Telegram. Each call is a new start on the same data. It gets steps as JSON, and prints what the owner sees.
 
     ["writes", <person>, <first name>, <text>]   someone writes to the owner
-    ["sends", <person>, <first name>, <kind>, <values>]   they send a file of `made_up_files.py`, such as "video"
+    ["sends", <person>, <first name>, <kind>, <values>]   they send a file of `sample_files.py`, such as "video"
     ["types", <text>]                            the owner types to the bot
     ["taps", <label>]                            they tap the newest button whose label starts like this
     ["waits", <count>]                           until the owner has so many messages of the bot since the start
@@ -22,7 +22,7 @@ from raven.app import Bot
 from raven.memory.learning import AgentLearning
 from raven.settings import read_settings
 from raven.telegram.api import TelegramError
-from tests.raven import made_up_files
+from tests.raven import sample_files
 from tests.raven.fake_mlflow import FakeMlflow
 from tests.raven.fake_telegram import OWNER, FakeTelegram
 
@@ -94,7 +94,7 @@ class There:
             self.go(0.5)
         elif what == "sends":
             person, name, kind, given = values
-            self.telegram.files["made-up"] = getattr(made_up_files, kind)(*given)
+            self.telegram.files["made-up"] = getattr(sample_files, kind)(*given)
             message = self.message(person, name, "")
             del message["text"]
             its = {"file_id": "made-up", "file_unique_id": "same", "file_name": f"a.{kind}"}

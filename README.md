@@ -35,7 +35,7 @@ You need a Telegram bot, a Claude API key and a host with Docker. The [setup gui
 
 ```sh
 cp .env.sample .env && chmod 600 .env    # your tokens and settings
-mkdir -p me && cp -n example/*.md me/    # how you write, and facts about you: edit them
+mkdir -p me && cp -n examples/*.md me/    # how you write, and facts about you: edit them
 ./raven start
 ```
 
@@ -60,7 +60,7 @@ Any message can hold a prompt injection. So Claude only proposes, and the code a
 | [Nothing goes out twice](tests/raven/cards/test_send_once.py) | Each send is noted on the disk first |
 | [Claude holds no token](tests/raven/container/test_agent_in_docker.py) | Its container has none, and the proxy adds the login |
 | [Claude reaches only allowed sites](tests/raven/container/test_proxy_in_docker.py) | The proxy is its only way out |
-| [A stranger's message can only lead to a card](tests/raven_agent/side/test_session.py) | Its session has no other tool |
+| [A stranger's message can only lead to a card](tests/raven_agent/side_sessions/test_session.py) | Its session has no other tool |
 
 [What this doesn't stop](docs/architecture.md#known-limitations)
 

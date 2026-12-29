@@ -13,7 +13,7 @@ import pytest
 from raven_agent.settings import NAMES, PREFIX
 
 ROOT = Path(__file__).parents[3]
-CONTAINER = "container"
+DOCKER = "docker"
 # What the bot before this one has. Its data is the way back, so nothing here may have the same name.
 ENVOY = r"envoyproxy/envoy:distroless-v1\.40\.2@sha256:[0-9a-f]{64}"  # A tag can move, and its digest can't.
 # More than `raven check` lets through: nothing on the way may read a sign in a value.
@@ -35,11 +35,11 @@ def config(tmp_path: Path) -> dict[str, Any]:
 def read(tmp_path: Path, *options: str, **settings: str) -> dict[str, Any]:
     if not shutil.which("docker"):
         pytest.skip("needs the docker program")
-    shutil.copytree(ROOT / CONTAINER, tmp_path / CONTAINER)
+    shutil.copytree(ROOT / DOCKER, tmp_path / DOCKER)
     (tmp_path / ".env").write_text("RAVEN_TELEGRAM_TOKEN=12:MADE-UP\nCOMPOSE_PROJECT_NAME=another-app\n")
     env = {name: value for name, value in os.environ.items() if not name.startswith(("COMPOSE_", "RAVEN_"))}
     result = subprocess.run(
-        ["docker", "compose", *options, "-f", f"{CONTAINER}/compose.yaml", "config", "--format", "json"],
+        ["docker", "compose", *options, "-f", f"{DOCKER}/compose.yaml", "config", "--format", "json"],
         cwd=tmp_path,
         env=env | settings,
         capture_output=True,
@@ -110,7 +110,7 @@ def test_mlflow_has_no_internet_no_port_and_nothing_of_the_app(tmp_path: Path) -
         "image": "raven-mlflow:local",
         "container_name": "raven-mlflow",
         "command": [
-            *("python", "/raven/clean_volume.py", "mlflow", "server", "--host=0.0.0.0", "--port=5000", "--workers=1"),
+            *("python", "/raven/retention.py", "mlflow", "server", "--host=0.0.0.0", "--port=5000", "--workers=1"),
             *("--backend-store-uri=sqlite:////traces/mlflow.db", "--artifacts-destination=/traces/files"),
             "--allowed-hosts=localhost:*,127.0.0.1:*,mlflow:5000",
         ],
@@ -129,7 +129,7 @@ def test_mlflow_has_no_internet_no_port_and_nothing_of_the_app(tmp_path: Path) -
     assert (port["host_ip"], port["published"], port["target"]) == ("127.0.0.1", "5151", 5000)
     assert page.pop("networks").keys() == {"page", "traces"}
     [its] = page.pop("volumes")
-    assert (its["source"], its["read_only"]) == (str(tmp_path.resolve() / "container/trace-page.yaml"), True)
+    assert (its["source"], its["read_only"]) == (str(tmp_path.resolve() / "docker/trace-page.yaml"), True)
     assert re.fullmatch(ENVOY, page.pop("image"))
     del closed["pull_policy"]  # It isn't built here.
     assert page == {
@@ -201,7 +201,7 @@ def test_only_the_proxy_has_the_login_of_claude_and_it_has_nothing_else(tmp_path
     assert mounts == {
         "/etc/raven/login": (str(root / ".env.proxy"), True),
         "/etc/raven/envoy.yaml": (str(root / ".env.proxy.yaml"), True),
-        "/etc/raven/check.lua": (str(root / "container/check.lua"), True),
+        "/etc/raven/check.lua": (str(root / "docker/check.lua"), True),
     }
     assert re.fullmatch(ENVOY, proxy.pop("image"))
     assert proxy.pop("networks").keys() == {"proxy", "internet"}
@@ -222,20 +222,20 @@ def test_only_the_proxy_has_the_login_of_claude_and_it_has_nothing_else(tmp_path
 
 
 def test_mlflow_has_the_version_of_what_the_app_sends_with() -> None:
-    image, project = (ROOT / CONTAINER / "Dockerfile").read_text(), (ROOT / "pyproject.toml").read_text()
+    image, project = (ROOT / DOCKER / "Dockerfile").read_text(), (ROOT / "pyproject.toml").read_text()
     [version] = re.findall(r"FROM ghcr.io/mlflow/mlflow:v([\d.]+)@sha256:[0-9a-f]{64} AS mlflow\n", image)
     assert f'"mlflow-skinny=={version}",' in project
 
 
 def test_the_image_gets_only_code_what_claude_is_told_and_the_example() -> None:
-    ignore = (ROOT / CONTAINER / "Dockerfile.dockerignore").read_text().splitlines()
+    ignore = (ROOT / DOCKER / "Dockerfile.dockerignore").read_text().splitlines()
     rules = [line for line in ignore if line and not line.startswith("#")]
     assert rules == [
         "*",
         "!pyproject.toml",
         "!uv.lock",
         "!.env.sample",
-        "!example/*.md",
+        "!examples/*.md",
         "!src/raven/**/*.py",
         "!src/raven_import/**/*.py",
         "!src/raven_interface/**/*.py",

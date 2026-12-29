@@ -10,7 +10,7 @@ from raven.core import events as E
 from raven.core.clock import MINUTE
 from raven.core.events import Why
 from raven.core.log import Log
-from raven.telegram.styled import Styled, code, lines, plain, title
+from raven.telegram.rich_text import RichText, code, lines, plain, title
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class Stats:
         return {"seconds": self.seconds, "steps": self.steps, "cost": self.cost}
 
 
-class Failed(Exception):
+class RunFailedError(Exception):
     """A run gave no answer."""
 
     def __init__(self, why: Why, stats: Stats | None = None) -> None:
@@ -41,10 +41,10 @@ class Problem:
     """Why no run can succeed, for the owner: what it is, and then what happens to their drafts and what they can do."""
 
     title: str
-    text: Styled
+    text: RichText
 
     @property
-    def told(self) -> Styled:
+    def told(self) -> RichText:
         return lines(title(self.title), self.text)
 
 
@@ -111,7 +111,7 @@ class Health:
 
     def failed(self, error: BaseException, log: Log) -> tuple[Why, bool]:
         """It gave none. Returns why, and if no other run can succeed now."""
-        failed = error if isinstance(error, Failed) else Failed(Why.UNUSABLE)
+        failed = error if isinstance(error, RunFailedError) else RunFailedError(Why.UNUSABLE)
         self._tell_trace(Refused(log.run_id, failed.why))
         if self._stops_all(failed.why, log, failed.stats):
             return failed.why, True

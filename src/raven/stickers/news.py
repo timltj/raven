@@ -7,7 +7,7 @@ from typing import Any
 from raven.core.clock import MINUTE
 from raven.stickers.stickers import News, NotAdded, Stickers
 from raven.telegram.bot_chat import PACKS, BotChat
-from raven.telegram.styled import Styled, bold, lines, paragraphs, title
+from raven.telegram.rich_text import RichText, bold, lines, paragraphs, title
 
 TOGETHER = 10 * MINUTE  # A pack that comes within this time after the one before is in the same message.
 ROOM = 3500  # Telegram takes 4096.
@@ -58,7 +58,7 @@ class StickerNews:
         self._stickers.state.change(news_waits=False)
 
 
-def _text(news: list[News]) -> Styled:
+def _text(news: list[News]) -> RichText:
     """If there are too many, the oldest ones are only counted."""
     left_out = 0
     while (text := _with_all(news[left_out:], left_out)).units > ROOM:
@@ -66,7 +66,7 @@ def _text(news: list[News]) -> Styled:
     return text
 
 
-def _with_all(news: list[News], left_out: int) -> Styled:
+def _with_all(news: list[News], left_out: int) -> RichText:
     added = [f"{each.title}, {count_of(each.count)}" for each in news if each.why_not is None]
     failed = [f"{_name(each)}: {WHY_NOT[each.why_not]}" for each in news if each.why_not]
     return paragraphs(

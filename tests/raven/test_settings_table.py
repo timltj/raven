@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from raven.settings import SETTINGS, Setting, settings_from
-from tests.raven.world import made_up_settings
+from tests.raven.harness import made_up_settings
 
 ROOT = Path(__file__).parents[2]
 README, SAMPLE = ROOT / "docs/getting-started.md", ROOT / ".env.sample"
@@ -101,7 +101,7 @@ def test_git_takes_what_is_made_up_and_never_what_is_the_owners(tmp_path: Path) 
         "CLAUDE.local.md",
         "notes/a.md",
     ]
-    made_up = [".env.sample", "example/voice.md", "example/facts.md"]
+    made_up = [".env.sample", "examples/voice.md", "examples/facts.md"]
     ignored = subprocess.run(
         ["git", "-C", tmp_path, "check-ignore", *names, *made_up], capture_output=True, text=True, check=False
     ).stdout.split()

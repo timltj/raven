@@ -3,140 +3,148 @@
 from typing import Any
 
 from raven.cards.cards import NO_STICKER
-from raven.telegram.api import TelegramRejected, TelegramUnknown
+from raven.telegram.api import TelegramRejectedError, TelegramUnknownError
 from tests.raven.fake_telegram import Goes
-from tests.raven.made_up_files import PNG
-from tests.raven.world import MIRA, OWEN, World
+from tests.raven.harness import MIRA, OWEN, Harness
+from tests.raven.sample_files import PNG
 
 
 def sticker(name: str, emoji: str = "😂", kind: str = "regular", **extra: Any) -> dict[str, Any]:
     return {"file_id": f"id-{name}", "file_unique_id": f"file-{name}", "type": kind, "emoji": emoji, **extra}
 
 
-def pack(world: World, *stickers: dict[str, Any], name: str = "Cats") -> None:
-    world.telegram.packs[name] = {"name": name, "title": "HUSH", "stickers": list(stickers)}
+def pack(harness: Harness, *stickers: dict[str, Any], name: str = "Cats") -> None:
+    harness.telegram.packs[name] = {"name": name, "title": "HUSH", "stickers": list(stickers)}
 
 
-def gives(world: World, one: dict[str, Any]) -> None:
+def gives(harness: Harness, one: dict[str, Any]) -> None:
     """The owner sends the bot a sticker."""
-    world.push("message", {**world.message(1001, 1001), "sticker": one})
-    world.settle()
+    harness.push("message", {**harness.message(1001, 1001), "sticker": one})
+    harness.settle()
 
 
-def test_the_owner_sees_the_sticker_and_then_it_goes_out_last(world: World) -> None:
-    pack(world, sticker("cat"), sticker("dog", "👍"))
-    gives(world, sticker("cat", set_name="Cats"))
-    assert "2 stickers" in world.told[-1] and world.events("pack_added")
-    world.claude.will("nooo", sticker="👍")
-    world.writes(MIRA, "i fell")
-    world.settle()
-    world.wait(5)
-    assert world.claude.requests[-1].data["sticker_emojis"] == {"owner_uses_here": [], "others": ["😂", "👍"]}
-    assert [world.told[-2], world.own_part()] == ["STICKER id-dog", "Draft for Mira\n\nnooo\n\nThen the sticker above."]
-    assert [sound for sound in world.telegram.sounds if sound == "STICKER"] == []
-    world.tap("Send")
-    assert world.got() == ["nooo", "id-dog"] and "STICKER id-dog" not in world.told
-    world.draft("ok", text="haha")
-    assert ("owner, not their words", "[sticker 👍]") in world.asked()
+def test_the_owner_sees_the_sticker_and_then_it_goes_out_last(harness: Harness) -> None:
+    pack(harness, sticker("cat"), sticker("dog", "👍"))
+    gives(harness, sticker("cat", set_name="Cats"))
+    assert "2 stickers" in harness.told[-1] and harness.events("pack_added")
+    harness.claude.will("nooo", sticker="👍")
+    harness.writes(MIRA, "i fell")
+    harness.settle()
+    harness.wait(5)
+    assert harness.claude.requests[-1].data["sticker_emojis"] == {"owner_uses_here": [], "others": ["😂", "👍"]}
+    assert [harness.told[-2], harness.own_part()] == [
+        "STICKER id-dog",
+        "Draft for Mira\n\nnooo\n\nThen the sticker above.",
+    ]
+    assert [sound for sound in harness.telegram.sounds if sound == "STICKER"] == []
+    harness.tap("Send")
+    assert harness.got() == ["nooo", "id-dog"] and "STICKER id-dog" not in harness.told
+    harness.draft("ok", text="haha")
+    assert ("owner, not their words", "[sticker 👍]") in harness.asked()
 
 
-def test_a_sticker_that_they_use_is_known_in_that_chat_only(world: World) -> None:
-    world.push("business_message", world.message(MIRA, 1001, sticker=sticker("inside-joke", "🐸")))
-    world.push("business_message", world.message(OWEN, OWEN, sticker=sticker("of-owen", "🐙")))
-    world.telegram.files["id-of-owen"] = PNG
-    world.settle()
-    world.wait(5)
-    assert world.claude.requests[-1].data["person"] == "Owen" and "sticker_emojis" not in world.claude.requests[-1].data
-    world.claude.will(sticker="🐸")
-    world.writes(OWEN, "hi")
-    world.settle()
-    world.wait(5)
-    assert world.cards("Owen") == ["Draft for Owen\n\n🐸"]  # Not the sticker of the other chat, so only the emoji.
-    world.claude.will(sticker="🐸")
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    assert world.claude.requests[-1].data["sticker_emojis"] == {"owner_uses_here": ["🐸"], "others": []}
-    assert world.cards() == ["Draft for Mira\n\nThe sticker above."]
-    assert world.labels()[-3:] == ["Send", "Say what to change", "Dismiss"]  # There is no text to copy.
-    world.tap("Send")
-    assert world.got() == ["id-inside-joke"]
+def test_a_sticker_that_they_use_is_known_in_that_chat_only(harness: Harness) -> None:
+    harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("inside-joke", "🐸")))
+    harness.push("business_message", harness.message(OWEN, OWEN, sticker=sticker("of-owen", "🐙")))
+    harness.telegram.files["id-of-owen"] = PNG
+    harness.settle()
+    harness.wait(5)
+    assert (
+        harness.claude.requests[-1].data["person"] == "Owen"
+        and "sticker_emojis" not in harness.claude.requests[-1].data
+    )
+    harness.claude.will(sticker="🐸")
+    harness.writes(OWEN, "hi")
+    harness.settle()
+    harness.wait(5)
+    assert harness.cards("Owen") == ["Draft for Owen\n\n🐸"]  # Not the sticker of the other chat, so only the emoji.
+    harness.claude.will(sticker="🐸")
+    harness.writes(MIRA, "hi")
+    harness.settle()
+    harness.wait(5)
+    assert harness.claude.requests[-1].data["sticker_emojis"] == {"owner_uses_here": ["🐸"], "others": []}
+    assert harness.cards() == ["Draft for Mira\n\nThe sticker above."]
+    assert harness.labels()[-3:] == ["Send", "Say what to change", "Dismiss"]  # There is no text to copy.
+    harness.tap("Send")
+    assert harness.got() == ["id-inside-joke"]
 
 
-def test_their_latest_sticker_for_an_emoji_comes_before_the_pack(world: World) -> None:
-    pack(world, sticker("pack"))
-    gives(world, sticker("pack", set_name="Cats"))
+def test_their_latest_sticker_for_an_emoji_comes_before_the_pack(harness: Harness) -> None:
+    pack(harness, sticker("pack"))
+    gives(harness, sticker("pack", set_name="Cats"))
     for name in ("old", "new"):
-        world.push("business_message", world.message(MIRA, 1001, sticker=sticker(name)))
-    world.claude.will("ha", sticker="😂")
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    assert "STICKER id-new" in world.told
+        harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker(name)))
+    harness.claude.will("ha", sticker="😂")
+    harness.writes(MIRA, "hi")
+    harness.settle()
+    harness.wait(5)
+    assert "STICKER id-new" in harness.told
 
 
-def test_what_they_forward_or_what_the_app_sent_is_not_their_choice(world: World) -> None:
-    world.push("business_message", world.message(MIRA, 1001, sticker=sticker("a"), forward_origin={}))
-    world.push("business_message", world.message(MIRA, 1001, sticker=sticker("b"), sender_business_bot={}))
-    world.draft("yo")
-    assert "sticker_emojis" not in world.claude.requests[-1].data
+def test_what_they_forward_or_what_the_app_sent_is_not_their_choice(harness: Harness) -> None:
+    harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("a"), forward_origin={}))
+    harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("b"), sender_business_bot={}))
+    harness.draft("yo")
+    assert "sticker_emojis" not in harness.claude.requests[-1].data
 
 
-def test_a_heart_is_found_however_it_is_written(world: World) -> None:
-    world.push("business_message", world.message(MIRA, 1001, sticker=sticker("heart", "❤️")))
-    world.claude.will("aw", sticker="❤")
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    assert "STICKER id-heart" in world.told
+def test_a_heart_is_found_however_it_is_written(harness: Harness) -> None:
+    harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("heart", "❤️")))
+    harness.claude.will("aw", sticker="❤")
+    harness.writes(MIRA, "hi")
+    harness.settle()
+    harness.wait(5)
+    assert "STICKER id-heart" in harness.told
 
 
-def test_a_sticker_that_the_owner_cannot_see_is_not_sent(world: World) -> None:
-    world.push("business_message", world.message(MIRA, 1001, sticker=sticker("a")))
-    world.telegram.fail["sendSticker"] = TelegramRejected(400)
-    world.claude.will("ha", sticker="😂")
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    assert world.cards() == [f"Draft for Mira\n\n{NO_STICKER}\n\nha"] and world.events("sticker_refused")
-    del world.telegram.fail["sendSticker"]
-    world.tap("Send")
-    assert world.got() == ["ha"]
-    world.telegram.fail["sendSticker"] = TelegramRejected(400)
-    world.claude.will(sticker="😂")
-    world.writes(MIRA, "again")
-    world.settle()
-    world.wait(5)
-    assert world.cards() == ["Draft for Mira\n\n😂"]
+def test_a_sticker_that_the_owner_cannot_see_is_not_sent(harness: Harness) -> None:
+    harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("a")))
+    harness.telegram.fail["sendSticker"] = TelegramRejectedError(400)
+    harness.claude.will("ha", sticker="😂")
+    harness.writes(MIRA, "hi")
+    harness.settle()
+    harness.wait(5)
+    assert harness.cards() == [f"Draft for Mira\n\n{NO_STICKER}\n\nha"] and harness.events("sticker_refused")
+    del harness.telegram.fail["sendSticker"]
+    harness.tap("Send")
+    assert harness.got() == ["ha"]
+    harness.telegram.fail["sendSticker"] = TelegramRejectedError(400)
+    harness.claude.will(sticker="😂")
+    harness.writes(MIRA, "again")
+    harness.settle()
+    harness.wait(5)
+    assert harness.cards() == ["Draft for Mira\n\n😂"]
 
 
-def test_the_sticker_goes_away_with_its_card_and_is_shown_once_after_a_stop(world: World) -> None:
-    world.push("business_message", world.message(MIRA, 1001, sticker=sticker("a")))
-    world.telegram.fail["sendMessage"] = OSError()
-    world.claude.will("ha", sticker="😂")
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    del world.telegram.fail["sendMessage"]
-    world.start()
-    world.settle()
-    assert [world.told[-2], world.own_part()] == ["STICKER id-a", "Draft for Mira\n\nha\n\nThen the sticker above."]
-    assert world.told.count("STICKER id-a") == 1
-    world.owner_writes(MIRA, "ha")
-    world.settle()
-    assert "STICKER id-a" not in world.told
+def test_the_sticker_goes_away_with_its_card_and_is_shown_once_after_a_stop(harness: Harness) -> None:
+    harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("a")))
+    harness.telegram.fail["sendMessage"] = OSError()
+    harness.claude.will("ha", sticker="😂")
+    harness.writes(MIRA, "hi")
+    harness.settle()
+    harness.wait(5)
+    del harness.telegram.fail["sendMessage"]
+    harness.start()
+    harness.settle()
+    assert [harness.told[-2], harness.own_part()] == ["STICKER id-a", "Draft for Mira\n\nha\n\nThen the sticker above."]
+    assert harness.told.count("STICKER id-a") == 1
+    harness.owner_writes(MIRA, "ha")
+    harness.settle()
+    assert "STICKER id-a" not in harness.told
 
 
-def test_an_unclear_sticker_is_named_and_the_rest_keeps_it(world: World) -> None:
-    world.push("business_message", world.message(MIRA, 1001, sticker=sticker("a")))
-    world.claude.will("ha", sticker="😂")
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
-    world.telegram.goes = [Goes(), Goes(False, TelegramRejected(429))]
-    world.tap("Send")
-    assert world.cards() == ["Draft for Mira\n\nOnly 1 of 2 messages went out. This is the rest.\n\nThe sticker above."]
-    world.telegram.goes = [Goes(True, TelegramUnknown("x"))]
-    world.tap("Send")
-    assert "I can't tell if this arrived:\n\n[sticker 😂]" in world.cards()[0]
-    assert world.got() == ["ha", "id-a"]
+def test_an_unclear_sticker_is_named_and_the_rest_keeps_it(harness: Harness) -> None:
+    harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("a")))
+    harness.claude.will("ha", sticker="😂")
+    harness.writes(MIRA, "hi")
+    harness.settle()
+    harness.wait(5)
+    harness.telegram.goes = [Goes(), Goes(False, TelegramRejectedError(429))]
+    harness.tap("Send")
+    assert harness.cards() == [
+        "Draft for Mira\n\nOnly 1 of 2 messages went out. This is the rest.\n\nThe sticker above."
+    ]
+    harness.telegram.goes = [Goes(True, TelegramUnknownError("x"))]
+    harness.tap("Send")
+    assert "I can't tell if this arrived:\n\n[sticker 😂]" in harness.cards()[0]
+    assert harness.got() == ["ha", "id-a"]

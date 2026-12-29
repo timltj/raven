@@ -14,8 +14,8 @@ import pytest
 
 from tests.conftest import Build
 from tests.raven.container.inside_forgotten import DELETED, EDITED, NEW, OLD, STAYS
-from tests.raven.container.made_up_trace import MadeUp
 from tests.raven.container.run import docker
+from tests.raven.container.sample_trace import MadeUp
 
 PORT = 5353
 AGENT = """  agent:

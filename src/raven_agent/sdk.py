@@ -26,12 +26,12 @@ from claude_agent_sdk import (
     query,
 )
 
-from raven_agent.choices import NEVER, models_from, names_of
-from raven_agent.files.attachments import Attachments
-from raven_agent.files.memory import MEMORY
+from raven_agent.preferences import NEVER, models_from, names_of
 from raven_agent.prompt import about_raven
 from raven_agent.settings import AgentSettings
 from raven_agent.skills import Skills
+from raven_agent.storage.attachments import Attachments
+from raven_agent.storage.memory import MEMORY
 from raven_agent.tools import Current, our_tools
 from raven_interface.tools import CARD, GET_FILE, GET_STICKERS, SERVER, SHOW_STICKERS
 from raven_interface.work import ModelChoice, Settings
@@ -42,7 +42,7 @@ PERMISSION_MODE: PermissionMode = "auto"
 LONGEST_MESSAGE = 64 * 1024 * 1024
 SIDE_STEPS = 6  # How often Claude may go on in a side session, such as after a card that can't be shown.
 
-# The proxy in `container/envoy.yaml`, the only way out. The first port is Claude, and the second one the web.
+# The proxy in `docker/envoy.yaml`, the only way out. The first port is Claude, and the second one the web.
 CLAUDE, WEB = "http://proxy:8080", "http://proxy:8081"
 
 # They log what they can't read, and that can quote a chat.

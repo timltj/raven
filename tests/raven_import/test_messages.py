@@ -3,8 +3,8 @@
 import pytest
 
 from tests.raven.fake_telegram import OWNER
-from tests.raven.world import MIRA, OWEN
-from tests.raven_import.made_up import Move, forwarded
+from tests.raven.harness import MIRA, OWEN
+from tests.raven_import.fake_export import Move, forwarded
 
 
 def test_phone_numbers_addresses_and_surnames_are_gone(move: Move) -> None:

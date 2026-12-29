@@ -4,17 +4,17 @@ from dataclasses import dataclass
 from functools import partial
 from urllib.parse import quote as in_url
 
-from raven.cards.can_send import BECAUSE
 from raven.cards.new_messages import MOST, with_new
+from raven.cards.send_permission import BECAUSE
 from raven.chats.state import Card, ChatState, Message
 from raven.core.events import Button
 from raven.telegram.bot_chat import COPY, MAX_LINK, Buttons
 from raven.telegram.links import break_links
-from raven.telegram.styled import Styled, bold, lines, mention, paragraphs, plain, quote, title, units
+from raven.telegram.rich_text import RichText, bold, lines, mention, paragraphs, plain, quote, title, units
 
 MAX_COPY = 256  # https://core.telegram.org/bots/api#copytextbutton
 FIRST_WORDS = 60  # Characters of the message that a part replies to.
-FEWEST_WORDS = 12  # If the card has no room for more. See `REPLY_ROOM` in `answer.py`.
+FEWEST_WORDS = 12  # If the card has no room for more. See `REPLY_ROOM` in `proposal.py`.
 # What the buttons do, on the first draft of a new owner.
 SEND_DOES = "the draft above goes out, exactly as it is."
 COPY_DOES = "you can still change it before you send it yourself."
@@ -29,7 +29,7 @@ LOOK_FIRST = "Look at the chat first: I can't tell if my last message arrived th
 class Look:
     """What a message of the bot chat shows."""
 
-    text: Styled
+    text: RichText
     buttons: Buttons = ()
 
 
@@ -44,7 +44,7 @@ def draft_card(chat: int, name: str, state: ChatState, card: Card, messages: lis
     does = [(send, SEND_DOES), (copy, COPY_DOES), (change, CHANGE_DOES), (dismiss(chat), DISMISS_DOES)]
     explained = lines(*(bold(label) + f": {what}" for button, what in does for label, _ in button))
 
-    def text(longest: int, explains: bool) -> Styled:
+    def text(longest: int, explains: bool) -> RichText:
         first_words = partial(_first_words, messages, longest=longest)
         return paragraphs(
             title("Draft for " + plain(who)),

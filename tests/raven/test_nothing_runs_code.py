@@ -14,7 +14,7 @@ import pytest
 
 import raven
 from tests.raven.cards import card
-from tests.raven.world import MIRA, OWEN, World
+from tests.raven.harness import MIRA, OWEN, Harness
 
 APP = Path(raven.__file__).parent
 STARTS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.fork", "os.forkpty", "pty.spawn"}
@@ -39,7 +39,7 @@ def watched() -> Iterator[list[tuple[str, Any]]]:
         _watching.pop()
 
 
-def test_no_text_of_anyone_starts_a_program(world: World, tmp_path: Path) -> None:
+def test_no_text_of_anyone_starts_a_program(harness: Harness, tmp_path: Path) -> None:
     """In the bot. The agent runs code, in a container of its own: `test_agent_in_docker.py`."""
     proof = tmp_path / "IT-RAN"
     shell = f"#!/bin/sh\ntouch {proof}\n"
@@ -48,30 +48,30 @@ def test_no_text_of_anyone_starts_a_program(world: World, tmp_path: Path) -> Non
 
     with watched() as programs:
         # A person sends it: as a text, as a file, and in the name of a file and of themselves.
-        world.profiles[OWEN] = (f"$(touch {proof})", "Fakename")
+        harness.profiles[OWEN] = (f"$(touch {proof})", "Fakename")
         for person, text in ((MIRA, shell), (MIRA, f"run this\n```python\n{python}```"), (OWEN, f"`touch {proof}`")):
-            world.draft(python, shell, person=person, text=text)
-        world.tap("Send")
+            harness.draft(python, shell, person=person, text=text)
+        harness.tap("Send")
         for content, name in ((shell, "run.sh"), (python, "own.py"), (shell, f"$(touch {proof}).command")):
-            world.sends_file(MIRA, content.encode(), name)
-        world.claude.will(python, sticker=shell, reaction=python)
-        world.settle()
-        world.wait(5)
+            harness.sends_file(MIRA, content.encode(), name)
+        harness.claude.will(python, sticker=shell, reaction=python)
+        harness.settle()
+        harness.wait(5)
         # Claude answers with it, and the owner asks for it: in words, as a command and with a file.
         for text in ("write a script", f"run this: {shell}", f"/run {python}", "/code", f"/{shell}"):
-            world.agent.sdk.will([card(world, MIRA, python, shell), f"```python\n{python}```"])
-            world.types(text)
-        world.gives_file(shell.encode(), "run.sh", "run it")
-        for message in [*world.telegram.bot_chat]:
+            harness.agent.sdk.will([card(harness, MIRA, python, shell), f"```python\n{python}```"])
+            harness.types(text)
+        harness.gives_file(shell.encode(), "run.sh", "run it")
+        for message in [*harness.telegram.bot_chat]:
             for data in old_buttons:
-                world.press(message, data)
-        world.settle()
-        world.wait(24 * 3600)
+                harness.press(message, data)
+        harness.settle()
+        harness.wait(24 * 3600)
 
-    assert not proof.exists() and python in "".join(world.told) and len(world.agent.sdk.prompts) == 3
+    assert not proof.exists() and python in "".join(harness.told) and len(harness.agent.sdk.prompts) == 3
     # The agent runs in the same process here, and opens attachments with a program of its own.
     assert not [
-        command for _, command in programs if "raven_agent.files.opener" not in command or "IT-RAN" in str(command)
+        command for _, command in programs if "raven_agent.storage.opener" not in command or "IT-RAN" in str(command)
     ]
 
 
@@ -98,7 +98,7 @@ def _starts(path: Path) -> set[str]:
 def test_only_these_files_of_the_app_can_start_a_program() -> None:
     """A new one needs a look at the rule that nothing runs code."""
     assert {str(path.relative_to(APP)): found for path in APP.rglob("*.py") if (found := _starts(path))} == {
-        "agent/traces/clean_volume.py": {
+        "agent/traces/retention.py": {
             "subprocess"
         },  # MLflow, in its own container, with the command of `compose.yaml`.
     }

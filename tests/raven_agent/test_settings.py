@@ -2,7 +2,7 @@
 
 import pytest
 
-from raven_agent.settings import WrongSettings, read_settings
+from raven_agent.settings import WrongSettingsError, read_settings
 
 ITS_OWN = {
     "RAVEN_LOGIN": "plan",
@@ -28,6 +28,6 @@ def test_it_reads_its_settings_and_leaves_the_rest_of_the_environment() -> None:
     ],
 )
 def test_it_does_not_start_with_a_token_or_without_the_way_to_pay(more: dict[str, str]) -> None:
-    with pytest.raises(WrongSettings) as error:
+    with pytest.raises(WrongSettingsError) as error:
         read_settings(ITS_OWN | more)
     assert "PRIVATE" not in str(error.value)

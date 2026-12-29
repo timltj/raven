@@ -57,7 +57,7 @@ remove_helper() {
 # -p, because a COMPOSE_PROJECT_NAME in the shell would outrank the project name in the file.
 # MLflow has a profile, so that every command here knows it, but `start` leaves it out if it is off.
 export COMPOSE_PROFILES=traces
-compose() { docker compose -p raven -f container/compose.yaml "$@"; }
+compose() { docker compose -p raven -f docker/compose.yaml "$@"; }
 
 # On, unless a line says off. `settings.py` reads the line in the same way, and `raven check` refuses every other value.
 has_traces() { ! grep -q '^[[:space:]]*RAVEN_TRACES[[:space:]]*=[[:space:]]*[oO][fF][fF][[:space:]]*$' .env; }
@@ -82,7 +82,7 @@ give_each_its_settings() {
     ( umask 077
       for each in $FOR_THE_BOT; do printf 'RAVEN_%s=%s\n' "$each" "$(value_of "$each")"; done > .env.bot.new
       printf %s "${token:+Bearer $token}$key" > .env.proxy.new
-      sed "s/header: authorization/header: $header/" container/envoy.yaml | awk -v sites="${sites:-none.invalid}" '
+      sed "s/header: authorization/header: $header/" docker/envoy.yaml | awk -v sites="${sites:-none.invalid}" '
           /none\.invalid/ {
               count = split(sites, site, ",")
               for (i = 1; i <= count; i++) { line = $0; gsub(/none\.invalid/, site[i], line); print line }
@@ -144,7 +144,7 @@ prepare() {
     trap clean_up EXIT
     trap 'exit 130' INT TERM HUP
     echo "Preparing ..."
-    docker build -q -f container/Dockerfile --target import --build-arg "RAVEN_UID=$RAVEN_UID" -t raven-import:local . >/dev/null
+    docker build -q -f docker/Dockerfile --target import --build-arg "RAVEN_UID=$RAVEN_UID" -t raven-import:local . >/dev/null
 }
 
 # Only commands of the shell itself touch the password, because every list of programs shows arguments.
@@ -179,6 +179,7 @@ backup() {
     # Asleep and not stopped: that is shorter, and no run of Claude is lost.
     sleep_both
     # On a Mac, tar would add files of its own. With -h, a link counts as what it points to.
+    # shellcheck disable=SC2046  # Without me/, it must be no word at all.
     { printf '%s\n' "$password"; COPYFILE_DISABLE=1 tar -chf - .env $([ ! -d me ] || echo me); } |
         in_container save --mount type=volume,src=raven-data,dst=/app/data,readonly \
             --mount type=volume,src=raven-agent,dst=/app/agent,readonly > "$secret"
@@ -254,7 +255,6 @@ backup) backup ;;
 restore) restore "${2:-}" ;;
 logs)
     follow=""; if [ -t 1 ]; then follow=--follow; fi  # Else it would never end for a program that reads it.
-    # shellcheck disable=SC2086
     compose logs --tail 50 $follow ;;
 *)
     echo "Use: ./raven start | stop | status | logs | backup | restore <file>" ;;

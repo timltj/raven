@@ -6,8 +6,8 @@ import pytest
 
 from tests.raven.fake_sdk import Ends
 from tests.raven.fake_telegram import OWNER
-from tests.raven.world import MIRA, MIRA_TWO, OWEN, PRIYA
-from tests.raven_import.made_up import Move, asked
+from tests.raven.harness import MIRA, MIRA_TWO, OWEN, PRIYA
+from tests.raven_import.fake_export import Move, asked
 
 FIRST = {"memory": "- FIRST: likes PRIVATE-tennis (110)\n", "gone": []}
 SECOND = {"memory": "- SECOND (110)\n", "gone": []}

@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from raven.core.files import Record, read_whole, write_whole
+from raven.core.storage import Record, read_whole, write_whole
 from raven_import.attachments import Count
-from raven_import.refused import Refused
+from raven_import.errors import RefusedError
 
 NOT_FILLED = "Nothing has come in yet, or the import is over."
 
@@ -45,7 +45,7 @@ class NotesFile:
     @property
     def now(self) -> Notes:
         if self._now is None:
-            raise Refused(NOT_FILLED)
+            raise RefusedError(NOT_FILLED)
         return self._now
 
     def write(self, notes: Notes) -> None:

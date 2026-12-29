@@ -12,21 +12,21 @@ from zoneinfo import ZoneInfo
 
 import uvicorn
 
-from raven_agent.choices import Chosen
 from raven_agent.conversation import Conversation
-from raven_agent.files.attachments import Attachments
-from raven_agent.files.memory import MemoryFolder
 from raven_agent.jobs import Jobs
+from raven_agent.preferences import Preferences
 from raven_agent.sdk import RealSdk
 from raven_agent.server import make_app
-from raven_agent.settings import WrongSettings, read_settings
-from raven_agent.side.correct import correct
-from raven_agent.side.draft import Cards
-from raven_agent.side.learn import learn
-from raven_agent.side.look import look_at
-from raven_agent.side.session import SideSessions
-from raven_agent.side.work import Handler, SideWork
-from raven_interface.files import ATTACHMENTS
+from raven_agent.settings import WrongSettingsError, read_settings
+from raven_agent.side_sessions.correct import correct
+from raven_agent.side_sessions.draft import Cards
+from raven_agent.side_sessions.learn import learn
+from raven_agent.side_sessions.look import look_at
+from raven_agent.side_sessions.session import SideSessions
+from raven_agent.side_sessions.work import Handler, SideWork
+from raven_agent.storage.attachments import Attachments
+from raven_agent.storage.memory import MemoryFolder
+from raven_interface.attachments import ATTACHMENTS
 from raven_interface.trace import CHATS
 from raven_interface.work import PORT, CardFor, Correct, Learn, LookAtStickers, Work
 
@@ -44,7 +44,7 @@ async def serve() -> None:
     sdk = RealSdk(settings, FOLDER, Path(CHATS), attachments)
     zone = ZoneInfo(settings.time_zone)
     memory = MemoryFolder(FOLDER)
-    chosen = Chosen(FOLDER / "settings.json", sdk.models, sdk.skills)
+    chosen = Preferences(FOLDER / "settings.json", sdk.models, sdk.skills)
     conversation = Conversation(FOLDER / "conversation.json", sdk, chosen, zone, memory)
     side_sessions = SideSessions(sdk, chosen)
     cards = Cards(side_sessions, settings, chosen, Path(CHATS), memory, attachments, lambda: datetime.now(zone))
@@ -72,7 +72,7 @@ async def serve() -> None:
             each.cancel()
 
 
-async def _get_models(chosen: Chosen) -> None:
+async def _get_models(chosen: Preferences) -> None:
     """So that `/settings` opens at once."""
     with suppress(Exception):  # Then the first look at the page does it.
         await chosen.choices()
@@ -90,7 +90,7 @@ async def _copy_each_night(memory: MemoryFolder, zone: ZoneInfo) -> None:
 def main() -> None:
     try:
         asyncio.run(serve())
-    except WrongSettings as error:
+    except WrongSettingsError as error:
         sys.exit(str(error))
     except KeyboardInterrupt:
         pass

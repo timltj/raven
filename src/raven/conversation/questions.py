@@ -10,11 +10,11 @@ from pathlib import Path
 
 from raven.core import events as E
 from raven.core.events import Button
-from raven.core.files import Record, StateFile
 from raven.core.log import Log
+from raven.core.storage import Record, StateFile
 from raven.telegram.bot_chat import OLD_BUTTON, REFUSED, BotChat, Buttons
 from raven.telegram.links import break_links
-from raven.telegram.styled import Styled, bold, lines, title
+from raven.telegram.rich_text import RichText, bold, lines, title
 from raven_interface.events import Asked, Question
 from raven_interface.work import Answer
 
@@ -227,7 +227,7 @@ class Questions:
                 self._change(waiting, shown=waiting.shown + 1, message=message)
 
 
-def _text(asked: Asked) -> Styled:
+def _text(asked: Asked) -> RichText:
     about = [
         bold(_short(each.label, MOST_ABOUT)) + (f": {_short(each.description, MOST_ABOUT)}" if each.description else "")
         for each in asked.choices
@@ -236,7 +236,7 @@ def _text(asked: Asked) -> Styled:
     return lines(title(_short(asked.text, MOST_QUESTION)), *about).cut(0, MOST)
 
 
-def _closed(closed: Closed) -> Styled:
+def _closed(closed: Closed) -> RichText:
     return lines(title(_short(closed.question, MOST_QUESTION)), break_links(closed.below)).cut(0, MOST)
 
 

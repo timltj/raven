@@ -29,7 +29,7 @@ class Refusal(StrEnum):
     OTHER = "other"
 
 
-class TelegramRejected(TelegramError):
+class TelegramRejectedError(TelegramError):
     """Telegram refused the call, so it had no effect."""
 
     def __init__(self, code: int, about: Refusal = Refusal.OTHER) -> None:
@@ -38,19 +38,19 @@ class TelegramRejected(TelegramError):
         self.about = about
 
 
-class TelegramNotReached(TelegramError):
+class TelegramNotReachedError(TelegramError):
     """The call never left this computer, so it had no effect."""
 
 
-class TelegramUnknown(TelegramError):
+class TelegramUnknownError(TelegramError):
     """The call may or may not have had an effect."""
 
 
-class FileTooLarge(TelegramError):
+class FileTooLargeError(TelegramError):
     """A file has more bytes than the app takes."""
 
 
-class WritesToPeople(Exception):
+class WritesToPeopleError(Exception):
     """A bug: a part of the app tried to write to someone else than the owner."""
 
 
@@ -95,7 +95,7 @@ class Gateway:
         `cards/send.py` may use this, for one tap of the owner. Whatever is left at the end is void."""
         if any(method not in self.IN_A_CHAT or params.get("chat_id") != chat for method, params in calls):
             self._log.event(E.WRITE_REFUSED)
-            raise WritesToPeople("this can't be approved")
+            raise WritesToPeopleError("this can't be approved")
         self._approved = [(method, dict(params)) for method, params in calls]
         try:
             yield
@@ -105,7 +105,7 @@ class Gateway:
     def call(self, method: str, **params: Any) -> Any:
         if not (self._is_for_owner(method, params) or self._is_approved(method, params)):
             self._log.event(E.WRITE_REFUSED)
-            raise WritesToPeople(f"{method} was refused")
+            raise WritesToPeopleError(f"{method} was refused")
         return self._telegram.call(method, **params)
 
     def download(self, file: str, most: int, seconds: float) -> bytes:
@@ -141,16 +141,16 @@ class TelegramClient:
             response = self._http.post(method, json=params, timeout=wait + seconds)
             body = response.json()
         except (httpx2.ConnectError, httpx2.ConnectTimeout) as error:  # There was no connection to write on.
-            raise TelegramNotReached(f"No way to Telegram ({type(error).__name__})") from None
+            raise TelegramNotReachedError(f"No way to Telegram ({type(error).__name__})") from None
         except (httpx2.HTTPError, ValueError) as error:
             # `from None`: the original error text can contain the URL, and so the token.
-            raise TelegramUnknown(f"No clear answer from Telegram ({type(error).__name__})") from None
+            raise TelegramUnknownError(f"No clear answer from Telegram ({type(error).__name__})") from None
         if body.get("ok"):
             return body["result"]
         code = int(body.get("error_code", response.status_code))
         if code >= 500:
-            raise TelegramUnknown(f"Telegram had an internal error ({code})")
-        raise TelegramRejected(code, _about(body.get("description")))
+            raise TelegramUnknownError(f"Telegram had an internal error ({code})")
+        raise TelegramRejectedError(code, _about(body.get("description")))
 
     def download(self, file: str, most: int, seconds: float) -> bytes:
         """The address has the token in it. So it is made here, and only the content of the file leaves this method."""
@@ -158,9 +158,9 @@ class TelegramClient:
         found = self.call("getFile", file_id=file)
         path = found.get("file_path") or ""
         if not FILE_PATH.fullmatch(path):
-            raise TelegramRejected(404)
+            raise TelegramRejectedError(404)
         if int(found.get("file_size") or 0) > most:
-            raise FileTooLarge("The file is too large")
+            raise FileTooLargeError("The file is too large")
         content = bytearray()
         try:
             with self._http.stream("GET", self._files + path, timeout=15) as response:
@@ -171,17 +171,17 @@ class TelegramClient:
                         if len(content) > most or monotonic() > until:
                             break
         except (httpx2.ConnectError, httpx2.ConnectTimeout) as error:
-            raise TelegramNotReached(f"No way to Telegram ({type(error).__name__})") from None
+            raise TelegramNotReachedError(f"No way to Telegram ({type(error).__name__})") from None
         except httpx2.HTTPError as error:
-            raise TelegramUnknown(f"No clear answer from Telegram ({type(error).__name__})") from None
+            raise TelegramUnknownError(f"No clear answer from Telegram ({type(error).__name__})") from None
         if code >= 500:
-            raise TelegramUnknown(f"Telegram had an internal error ({code})")
+            raise TelegramUnknownError(f"Telegram had an internal error ({code})")
         if code != 200:
-            raise TelegramRejected(code)
+            raise TelegramRejectedError(code)
         if len(content) > most:
-            raise FileTooLarge("The file is too large")
+            raise FileTooLargeError("The file is too large")
         if monotonic() > until:
-            raise TelegramUnknown("The download took too long")
+            raise TelegramUnknownError("The download took too long")
         return bytes(content)
 
 

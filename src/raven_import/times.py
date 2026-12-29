@@ -8,7 +8,7 @@ a message would be in the future. So they hear the zone, and how long ago the ne
 import time
 
 from raven.core.clock import DAY, HOUR, MINUTE, time_zone
-from raven_import.refused import Refused
+from raven_import.errors import RefusedError
 
 BEHIND = 10 * MINUTE  # The clock of Docker can be, after the Mac slept.
 
@@ -35,7 +35,7 @@ def is_it_right(end: int) -> str:
 
 def check_times(end: int) -> None:
     if end > time.time() + BEHIND:
-        raise Refused(FUTURE)
+        raise RefusedError(FUTURE)
 
 
 def _in_words(seconds: int) -> str:

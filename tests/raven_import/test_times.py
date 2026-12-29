@@ -2,8 +2,8 @@
 
 from datetime import datetime, timedelta
 
-from tests.raven.world import MIRA
-from tests.raven_import.made_up import LOCAL, Move
+from tests.raven.harness import MIRA
+from tests.raven_import.fake_export import LOCAL, Move
 
 
 def in_the_zone_of(move: Move, hours: int) -> None:

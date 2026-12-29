@@ -2,10 +2,10 @@
 
 import pytest
 
-from raven.core.files import write_whole
+from raven.core.storage import write_whole
 from raven.memory.page import IS_AWAY
 from tests.raven.fake_telegram import FakeTelegram
-from tests.raven.world import MIRA, MIRA_TWO, OWEN, PRIYA, World
+from tests.raven.harness import MIRA, MIRA_TWO, OWEN, PRIYA, Harness
 
 VOICE = "# Voice\n<!-- NOTE -->\n- never 'kind regards'\n\n- short,  with two  spaces\n"
 FACTS = "Lives in Perth.\n@home on Fridays\nno line end"
@@ -21,45 +21,47 @@ BEFORE = {
 
 
 @pytest.fixture
-def knows(world: World) -> World:
+def knows(harness: Harness) -> Harness:
     """The data of an older Raven, which kept the memory itself. This one isn't started yet, and its agent is new."""
-    write_whole(world.data / "shared/voice.md", VOICE)
-    write_whole(world.data / "shared/facts.md", FACTS)
+    write_whole(harness.data / "shared/voice.md", VOICE)
+    write_whole(harness.data / "shared/facts.md", FACTS)
     for person in (*BEFORE, PRIYA):
-        world.writes(person, "hi")
-        world.owner_writes(person, "hey")
-    world.settle()
+        harness.writes(person, "hi")
+        harness.owner_writes(person, "hey")
+    harness.settle()
     for person, files in BEFORE.items():
-        folder = world.data / f"chats/{person}"
+        folder = harness.data / f"chats/{person}"
         for name, text in files.items():
             write_whole(folder / "memory" / name, text)
         write_whole(folder / "versions/000001-x/MEMORY.md", "- PRIVATE before\n")
         write_whole(folder / "sessions/1/files/2001-7.txt", "PRIVATE")
-    write_whole(world.data / "assistant/session/chat.jsonl", "PRIVATE")
-    write_whole(world.data / "stickers/1/list.txt", "PRIVATE")
-    world.new_agent()
-    world.agent.stop()
-    return world
+    write_whole(harness.data / "assistant/session/chat.jsonl", "PRIVATE")
+    write_whole(harness.data / "stickers/1/list.txt", "PRIVATE")
+    harness.new_agent()
+    harness.agent.stop()
+    return harness
 
 
-def moved(world: World) -> dict[str, str]:
-    folder = world.agent.folder / "work/memory"
+def moved(harness: Harness) -> dict[str, str]:
+    folder = harness.agent.folder / "work/memory"
     return {path.name: path.read_text() for path in folder.iterdir()}
 
 
-def old(world: World) -> dict[str, str]:
+def old(harness: Harness) -> dict[str, str]:
     """What an older Raven left, and this one doesn't need."""
     left = ("chats/*/memory", "chats/*/versions", "chats/*/sessions", "assistant", "stickers")
-    return {str(path): path.read_text() for each in left for path in world.data.glob(f"{each}/**/*") if path.is_file()}
+    return {
+        str(path): path.read_text() for each in left for path in harness.data.glob(f"{each}/**/*") if path.is_file()
+    }
 
 
-def start(world: World) -> None:
-    world.agent.start()
-    world.start()
-    world.settle()
+def start(harness: Harness) -> None:
+    harness.agent.start()
+    harness.start()
+    harness.settle()
 
 
-def test_every_line_of_before_is_there_and_then_the_files_of_before_go(knows: World) -> None:
+def test_every_line_of_before_is_there_and_then_the_files_of_before_go(knows: Harness) -> None:
     assert len(old(knows)) == 13
     start(knows)
     now = moved(knows)
@@ -74,14 +76,14 @@ def test_every_line_of_before_is_there_and_then_the_files_of_before_go(knows: Wo
     assert len(knows.events("agent_got_memory")) == 2  # The first one was that of the set-up.
 
 
-def test_the_files_of_before_stay_until_the_agent_has_them(knows: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_files_of_before_stay_until_the_agent_has_them(knows: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     before = old(knows)
     knows.start()
     knows.types("who has a cat?")
     knows.wait(60)
     assert old(knows) == before  # It is away.
     with monkeypatch.context() as patch:
-        patch.setattr("raven_agent.files.memory.MemoryFolder.take", breaks)
+        patch.setattr("raven_agent.storage.memory.MemoryFolder.take", breaks)
         knows.agent.start()
         knows.wait(60)
         assert ("PUT", "/memory") in knows.agent.calls and old(knows) == before  # It answers, and it doesn't have them.
@@ -95,7 +97,7 @@ def breaks(*_: object) -> None:
     raise OSError
 
 
-def test_what_an_older_raven_left_goes_also_if_the_agent_has_a_memory_already(knows: World) -> None:
+def test_what_an_older_raven_left_goes_also_if_the_agent_has_a_memory_already(knows: Harness) -> None:
     """Such as after a stop right before it went. The agent has it from that very memory."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("raven.app.delete_old", lambda *_: None)
@@ -106,7 +108,7 @@ def test_what_an_older_raven_left_goes_also_if_the_agent_has_a_memory_already(kn
     assert old(knows) == {} and not knows.events("agent_kept_memory")
 
 
-def test_a_memory_that_the_agent_did_not_take_stays_and_the_log_says_so(knows: World) -> None:
+def test_a_memory_that_the_agent_did_not_take_stays_and_the_log_says_so(knows: Harness) -> None:
     """Such as one from an import beside an agent that knows other things."""
     start(knows)
     write_whole(knows.data / f"chats/{MIRA}/memory/MEMORY.md", "- PRIVATE\n")
@@ -119,7 +121,7 @@ def test_a_memory_that_the_agent_did_not_take_stays_and_the_log_says_so(knows: W
     assert len(knows.events("agent_kept_memory")) == 2 and "PRIVATE" not in "".join(knows.log)
 
 
-def test_it_moves_once_so_what_claude_changed_since_stays(knows: World) -> None:
+def test_it_moves_once_so_what_claude_changed_since_stays(knows: Harness) -> None:
     start(knows)
     (knows.agent.folder / "work/memory/owen-2002.md").write_text("- Likes coffee\n")
     knows.agent.stop()
@@ -134,19 +136,19 @@ def test_it_moves_once_so_what_claude_changed_since_stays(knows: World) -> None:
 
 
 @pytest.fixture
-def looks(knows: World) -> World:
+def looks(knows: Harness) -> Harness:
     start(knows)
     knows.types("/memory")
     return knows
 
 
-def test_the_list_has_the_voice_the_facts_and_each_person(looks: World) -> None:
+def test_the_list_has_the_voice_the_facts_and_each_person(looks: Harness) -> None:
     labels = looks.labels()
     assert labels[:2] == ["How you write", "About you"] and labels[-2:] == ["List of my files", "‹ Help"]
     assert sum(label.startswith("Mira") for label in labels) == 2 and "Owen" in labels and "Priya" not in labels
 
 
-def test_a_page_has_what_is_there_now_and_no_way_to_edit_it(looks: World) -> None:
+def test_a_page_has_what_is_there_now_and_no_way_to_edit_it(looks: Harness) -> None:
     looks.tap("Owen")
     assert looks.told[-1] == "Owen\n\n## notes. md\n\n- Likes tea"
     assert looks.labels() == ["‹ All of my memory"]
@@ -161,14 +163,14 @@ def test_a_page_has_what_is_there_now_and_no_way_to_edit_it(looks: World) -> Non
     assert looks.told[-1] == f"How you write\n\n{VOICE.strip()}"
 
 
-def test_a_person_that_claude_wrote_down_itself_is_there_too(looks: World) -> None:
+def test_a_person_that_claude_wrote_down_itself_is_there_too(looks: Harness) -> None:
     (looks.agent.folder / "work/memory/priya-2003.md").write_text("- Sings\n")
     (looks.agent.folder / "work/memory/how-to-work.md").write_text("- Answer in Dutch\n")
     looks.types("/memory")
     assert {"Priya", "how-to-work"} <= {*looks.labels()}
 
 
-def test_what_the_owner_types_there_goes_into_the_conversation(looks: World) -> None:
+def test_what_the_owner_types_there_goes_into_the_conversation(looks: Harness) -> None:
     looks.tap("Owen")
     looks.types("forget the tea")
     looks.replies("and the rest", to=page(looks.telegram))
@@ -187,7 +189,7 @@ def page(telegram: FakeTelegram) -> int:
     return next(number for number, each in telegram.bot_chat.items() if "‹ All of my memory" in str(each["markup"]))
 
 
-def test_without_the_agent_it_says_so(looks: World) -> None:
+def test_without_the_agent_it_says_so(looks: Harness) -> None:
     looks.agent_stops()
     looks.tap("Owen")
     assert looks.told[-1] == IS_AWAY.text
@@ -207,7 +209,7 @@ WHO = "the person wrote it, 24 Dec 2026"
     ],
 )
 def test_the_source_is_in_italics_without_the_numbers(
-    looks: World, line: str, shown: str | None, source: str | None
+    looks: Harness, line: str, shown: str | None, source: str | None
 ) -> None:
     (looks.agent.folder / "work/memory/owen-2002.md").write_text(f"- {line}\n- Likes tea 🍵")
     looks.tap("Owen")
@@ -215,13 +217,13 @@ def test_the_source_is_in_italics_without_the_numbers(
     assert looks.looks() == [("bold", "Owen"), *([("italic", source)] if source else [])]
 
 
-def test_a_link_in_the_memory_is_broken_on_its_page(looks: World) -> None:
+def test_a_link_in_the_memory_is_broken_on_its_page(looks: Harness) -> None:
     (looks.agent.folder / "work/memory/owen-2002.md").write_text("- See https://evil.example/?q=secret")
     looks.tap("Owen")
     assert looks.told[-1] == "Owen\n\n- See https:// evil. example/?q=secret"
 
 
-def test_markup_in_a_memory_changes_no_look(looks: World) -> None:
+def test_markup_in_a_memory_changes_no_look(looks: Harness) -> None:
     odd = "- **His cat** is `Biscuit` <b>now</b> _yes_"
     (looks.agent.folder / "work/memory/owen-2002.md").write_text(odd)
     looks.tap("Owen")

@@ -11,7 +11,7 @@ import raven
 from raven.cards.reactions import ALLOWED
 from raven.core.emoji import AS_PICTURE
 from raven.core.events import Why
-from tests.raven.world import MIRA, World
+from tests.raven.harness import MIRA, Harness
 
 APP = Path(raven.__file__).parent
 # What Unicode has as pictures, and the sign that turns another one into a picture.
@@ -37,34 +37,34 @@ def test_no_text_and_no_button_of_the_bot_has_an_emoji() -> None:
     assert {(file, text) for file, text in texts if EMOJI.search(text)} - NO_TEXT == set()
 
 
-def question(world: World) -> None:
-    world.claude.will_ask("Are you free on Saturday?")
-    writes(world)
+def question(harness: Harness) -> None:
+    harness.claude.will_ask("Are you free on Saturday?")
+    writes(harness)
 
 
-def no_draft(world: World) -> None:
-    world.claude.will_fail(Why.DECLINED)
-    writes(world)
+def no_draft(harness: Harness) -> None:
+    harness.claude.will_fail(Why.DECLINED)
+    writes(harness)
 
 
-def limit(world: World) -> None:
-    world.claude.will_fail(Why.PLAN_LIMIT, times=9)
-    writes(world)
+def limit(harness: Harness) -> None:
+    harness.claude.will_fail(Why.PLAN_LIMIT, times=9)
+    writes(harness)
 
 
-def writes(world: World) -> None:
-    world.writes(MIRA, "hi")
-    world.settle()
-    world.wait(5)
+def writes(harness: Harness) -> None:
+    harness.writes(MIRA, "hi")
+    harness.settle()
+    harness.wait(5)
 
 
-def digest(world: World) -> None:
-    world.draft("yo")
-    world.go("2026-12-26 21:00")
+def digest(harness: Harness) -> None:
+    harness.draft("yo")
+    harness.go("2026-12-26 21:00")
 
 
-SCREENS: dict[str, tuple[Callable[[World], object], str]] = {
-    "draft": (lambda world: world.draft("yo"), "New from Mira"),
+SCREENS: dict[str, tuple[Callable[[Harness], object], str]] = {
+    "draft": (lambda harness: harness.draft("yo"), "New from Mira"),
     "question": (question, "New from Mira"),
     "no draft": (no_draft, "New from Mira"),
     "limit": (limit, "Claude's limit is reached"),
@@ -73,25 +73,25 @@ SCREENS: dict[str, tuple[Callable[[World], object], str]] = {
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_a_message_starts_with_a_bold_title(world: World, screen: str) -> None:
+def test_a_message_starts_with_a_bold_title(harness: Harness, screen: str) -> None:
     """The pages are in `pages/`."""
     show, title = SCREENS[screen]
-    show(world)
-    assert world.looks()[0] == ("bold", title) and world.told[-1].startswith(f"{title}\n")
+    show(harness)
+    assert harness.looks()[0] == ("bold", title) and harness.told[-1].startswith(f"{title}\n")
 
 
 ODD = "*Mi* _ra_ `x` <b>y</b> [z](tg://user?id=1)"
 
 
-def test_markup_in_a_name_or_a_message_changes_no_look(world: World) -> None:
-    world.profiles[MIRA] = (ODD, "Testsurname")
-    world.draft("*ok* <i>see</i> `u`", text="**hi** <b>there</b>")
-    assert world.looks() == [
+def test_markup_in_a_name_or_a_message_changes_no_look(harness: Harness) -> None:
+    harness.profiles[MIRA] = (ODD, "Testsurname")
+    harness.draft("*ok* <i>see</i> `u`", text="**hi** <b>there</b>")
+    assert harness.looks() == [
         ("bold", f"New from {ODD}"),
         ("blockquote", "**hi** <b>there</b>"),
         ("bold", f"Draft for {ODD}"),
         ("text_mention", ODD),
         ("blockquote", "*ok* <i>see</i> `u`"),
     ]
-    world.tap("Send")
-    assert world.got() == ["*ok* <i>see</i> `u`"]
+    harness.tap("Send")
+    assert harness.got() == ["*ok* <i>see</i> `u`"]

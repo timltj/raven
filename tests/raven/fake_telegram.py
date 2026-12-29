@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from raven.telegram.api import FileTooLarge, Refusal, TelegramRejected
+from raven.telegram.api import FileTooLargeError, Refusal, TelegramRejectedError
 
 Json = dict[str, Any]
 OWNER = 1001
@@ -91,16 +91,16 @@ class FakeTelegram:
 
     def download(self, file: str, most: int, seconds: float) -> bytes:
         self.downloads.append(file)
-        content = self.files.get(file, TelegramRejected(400))
+        content = self.files.get(file, TelegramRejectedError(400))
         if isinstance(content, BaseException):
             raise content
         if len(content) > most:
-            raise FileTooLarge("made up")
+            raise FileTooLargeError("made up")
         return content
 
     def _getBusinessConnection(self, params: Json) -> Json:
         if params["business_connection_id"] not in self.connections:
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)
         return self.connections[params["business_connection_id"]]
 
     def _getMe(self, params: Json) -> Json:
@@ -111,7 +111,7 @@ class FakeTelegram:
 
     def _setMyDescription(self, params: Json) -> bool:
         if len(params["description"]) > 512:
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)
         self.description = params["description"]
         return True
 
@@ -124,9 +124,9 @@ class FakeTelegram:
         person, connection = params["chat_id"], self.connections[params["business_connection_id"]]
         goes = self.goes.pop(0) if self.goes else Goes()
         if not (connection["is_enabled"] and connection["rights"].get("can_reply")):
-            raise TelegramRejected(403)
+            raise TelegramRejectedError(403)
         if self.now() - self.wrote_at.get(person, 0) >= DAY:
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)
         message = {
             "message_id": self.next_id(),
             "date": int(self.now()),
@@ -154,7 +154,7 @@ class FakeTelegram:
             self._check(params)
         known = {"chat_id", "draft_id", "text", "entities", "can_stop", "keep_on_stop"}
         if not params["draft_id"] or params.keys() - known:
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)
         self._live = (self.now(), {**params, "text": params["text"] or "Thinking…"})
         return True
 
@@ -168,13 +168,13 @@ class FakeTelegram:
 
     def _readBusinessMessage(self, params: Json) -> bool:
         if not self.connections[params["business_connection_id"]]["rights"].get("can_read_messages"):
-            raise TelegramRejected(403)
+            raise TelegramRejectedError(403)
         self.read.append((params["chat_id"], params["message_id"]))
         return True
 
     def _getStickerSet(self, params: Json) -> Json:
         if params["name"] not in self.packs:
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)
         return self.packs[params["name"]]
 
     def _sendSticker(self, params: Json) -> Json:
@@ -199,7 +199,7 @@ class FakeTelegram:
         self.sent_at[message_id] = self.now()
         if params["chat_id"] == OWNER:
             if self.never_takes and self.never_takes in params["text"]:
-                raise TelegramRejected(400)
+                raise TelegramRejectedError(400)
             self._live = None
             self._show(message_id, params)
             if not params.get("disable_notification"):
@@ -209,18 +209,18 @@ class FakeTelegram:
     def _editMessageText(self, params: Json) -> bool:
         self._check(params)
         if (before := self.bot_chat.get(params["message_id"])) is None:
-            raise TelegramRejected(400, Refusal.GONE)
+            raise TelegramRejectedError(400, Refusal.GONE)
         self._show(params["message_id"], params)
         if self.bot_chat[params["message_id"]] == before:
-            raise TelegramRejected(400, Refusal.NOT_MODIFIED)
+            raise TelegramRejectedError(400, Refusal.NOT_MODIFIED)
         return True
 
     def _deleteMessage(self, params: Json) -> bool:
         message_id = params["message_id"]
         if message_id in self.deleted:
-            raise TelegramRejected(400, Refusal.GONE)
+            raise TelegramRejectedError(400, Refusal.GONE)
         if self.now() - self.sent_at.get(message_id, self.now()) >= 48 * 3600:
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)
         self.owner_deletes(message_id)
         return True
 
@@ -229,7 +229,7 @@ class FakeTelegram:
         numbers = params["message_ids"]
         there = [each for each in numbers if each in self.sent_at and each not in self.deleted]
         if not 0 < len(numbers) <= 100 or any(self.now() - self.sent_at[each] >= 48 * 3600 for each in there):
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)
         for each in there:
             self.owner_deletes(each)
         return True
@@ -270,4 +270,4 @@ class FakeTelegram:
                 each["length"] <= 0 or each["offset"] + each["length"] > length for each in params.get("entities", [])
             )
         ):
-            raise TelegramRejected(400)
+            raise TelegramRejectedError(400)

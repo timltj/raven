@@ -14,16 +14,16 @@ from functools import partial
 from pathlib import Path
 from typing import Protocol
 
-from raven.agent.asking import AgentLink, Asking, Callbacks, Instead, Kept, anew, run_of
-from raven.agent.ends import Tries, why_none
+from raven.agent.retry_policy import Tries, why_none
 from raven.agent.scheduler import NextRun
-from raven.agent.traces.forgotten import Forgotten
-from raven.chats.chats import Chats
+from raven.agent.traces.deletion import Deletion
+from raven.agent.work_requests import AgentLink, Callbacks, Instead, Kept, WorkRequests, anew, run_of
 from raven.chats.state import Edited
+from raven.chats.store import ChatStore
 from raven.core import events as E
 from raven.core.events import Why
-from raven.core.files import Record, StateFile
 from raven.core.log import Log
+from raven.core.storage import Record, StateFile
 from raven.telegram.bot_chat import MENU, BotChat
 from raven_interface.events import End
 from raven_interface.work import Correct, new_id
@@ -63,9 +63,9 @@ class Corrections:
         folder: Path,
         agent: AgentLink,
         conversation: Answers,
-        chats: Chats,
+        chats: ChatStore,
         bot_chat: BotChat,
-        forgotten: Forgotten,
+        forgotten: Deletion,
         wait: int,
     ) -> None:
         """`wait`: seconds from the latest change to the correction, as for a draft."""
@@ -80,7 +80,7 @@ class Corrections:
         if self._state.was_damaged:
             agent.log.event(E.FILE_DAMAGED)
         kept = Kept(lambda: self._state.now.to_do, lambda its, **more: self._state.change(to_do=its, **more))
-        self._asking = Asking(agent, TRIES, kept)
+        self._asking = WorkRequests(agent, TRIES, kept)
 
     def changed(self, chat: int, numbers: Collection[int], are_deleted: bool) -> None:
         """These messages were edited or deleted. Without numbers, nobody knows which. Call it before they change on the

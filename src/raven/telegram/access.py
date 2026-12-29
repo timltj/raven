@@ -9,9 +9,9 @@ from raven.core import events as E
 from raven.core.app_state import AppState, Connection, Step
 from raven.core.clock import DAY, is_night
 from raven.core.log import Log
-from raven.telegram.api import Telegram, TelegramRejected
+from raven.telegram.api import Telegram, TelegramRejectedError
 from raven.telegram.bot_chat import CONNECTION, BotChat
-from raven.telegram.styled import lines, title
+from raven.telegram.rich_text import lines, title
 
 Json = dict[str, Any]
 
@@ -111,7 +111,7 @@ class Access:
             return True
         try:
             connection = self._telegram.call("getBusinessConnection", business_connection_id=connection_id)
-        except TelegramRejected as error:
+        except TelegramRejectedError as error:
             if error.code != 400:
                 raise
             return False
@@ -126,7 +126,7 @@ class Access:
             return None
         try:
             return self._keep(self._telegram.call("getBusinessConnection", business_connection_id=known.id))
-        except TelegramRejected as error:
+        except TelegramRejectedError as error:
             if error.code != 400:
                 raise
             return None

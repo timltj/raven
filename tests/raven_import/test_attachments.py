@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 
-from raven_import import sealed
-from tests.raven.agent.test_files import seen
-from tests.raven.made_up_files import JPG, MP4, PDF, PNG, small_jpeg
-from tests.raven.world import MIRA, OWEN, World
-from tests.raven_import.made_up import INDEX_ID, Move
+from raven_import import decryption
+from tests.raven.agent.test_attachments import seen
+from tests.raven.harness import MIRA, OWEN, Harness
+from tests.raven.sample_files import JPG, MP4, PDF, PNG, small_jpeg
+from tests.raven_import.fake_export import INDEX_ID, Move
 
 Json = dict[str, Any]
 LATER = "2026-12-21 11:00"
@@ -23,14 +23,14 @@ def on_disk(move: Move, person: int = OWEN) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in folder.iterdir()} if folder.exists() else {}
 
 
-def asks_about(world: World, number: int, person: int = OWEN) -> Json:
+def asks_about(harness: Harness, number: int, person: int = OWEN) -> Json:
     """The owner asks about a message, and this is what Claude gets."""
-    return seen(world, person, number)
+    return seen(harness, person, number)
 
 
-def changes(world: World, person: int, number: int, **content: Any) -> Json:
+def changes(harness: Harness, person: int, number: int, **content: Any) -> Json:
     """A message of the export, as Telegram has it now."""
-    return {**world.message(person, person, **content), "message_id": number}
+    return {**harness.message(person, person, **content), "message_id": number}
 
 
 # --- the way of each kind ---
@@ -39,12 +39,12 @@ def changes(world: World, person: int, number: int, **content: Any) -> Json:
 def test_a_draft_sees_a_photo_of_the_export(move: Move) -> None:
     move.export.sends(MIRA, MIRA, 111, "2026-12-26 09:00", "photo", PNG, text="look at this!!")
     move.fill()
-    world = move.start()
-    [file] = world.claude.requests[0].data["attachments"]
+    harness = move.start()
+    [file] = harness.claude.requests[0].data["attachments"]
     assert (file["number"], file["kind"]) == (111, "image")
-    assert (world.agent.folder / f"files/{MIRA}/111/1.png").read_bytes() == PNG
-    assert world.telegram.downloads == []
-    assert world.claude.requests[0].data["messages"][-1]["text"] == "[photo] look at this!!"
+    assert (harness.agent.folder / f"files/{MIRA}/111/1.png").read_bytes() == PNG
+    assert harness.telegram.downloads == []
+    assert harness.claude.requests[0].data["messages"][-1]["text"] == "[photo] look at this!!"
 
 
 # --- what isn't in the export ---
@@ -60,9 +60,9 @@ def test_what_telegram_left_out_is_counted_and_the_owner_hears_why(move: Move) -
     assert "1 attachments are stored" in said and "1 are not in the export" in said
     for step in ("two", "rest"):
         move.run(step)
-    world = move.start()
-    assert "before I was connected" in asks_about(world, 105)["problem"]
-    assert "Forward it to me here" in world.told[-1] and world.telegram.downloads == []
+    harness = move.start()
+    assert "before I was connected" in asks_about(harness, 105)["problem"]
+    assert "Forward it to me here" in harness.told[-1] and harness.telegram.downloads == []
 
 
 def test_a_file_above_20_mb_stays_out(move: Move) -> None:
@@ -84,7 +84,7 @@ def test_after_a_stop_in_the_middle_of_a_chat_the_same_step_does_the_rest(
     move.save()
     move.run("list")
     move.owner_checks()
-    real, count = sealed.Sealed.content, 0
+    real, count = decryption.EncryptedExport.content, 0
 
     def stops(*args: Any) -> bytes | None:
         nonlocal count
@@ -94,7 +94,7 @@ def test_after_a_stop_in_the_middle_of_a_chat_the_same_step_does_the_rest(
         return real(*args)
 
     with monkeypatch.context() as patch:
-        patch.setattr(sealed.Sealed, "content", stops)
+        patch.setattr(decryption.EncryptedExport, "content", stops)
         assert "Stopped" in move.run("fill")
     assert len(on_disk(move)) == 1
     assert "2 attachments are stored" in move.run("fill") and len(on_disk(move)) == 2
@@ -104,7 +104,7 @@ def test_after_a_stop_in_the_middle_of_a_chat_the_same_step_does_the_rest(
 
 
 @pytest.fixture
-def world(move: Move) -> World:
+def harness(move: Move) -> Harness:
     """The app runs, and Owen sent three things before it did."""
     move.export.sends(OWEN, OWEN, 105, LATER, "photo", PNG, text="mine")
     move.export.sends(OWEN, OWEN, 106, LATER, "video", MP4, SMALL)
@@ -113,23 +113,23 @@ def world(move: Move) -> World:
     return move.start()
 
 
-def test_a_deletion_of_the_message_deletes_the_file_and_what_claude_got_of_it(move: Move, world: World) -> None:
-    path = Path(asks_about(world, 107)["path"])
+def test_a_deletion_of_the_message_deletes_the_file_and_what_claude_got_of_it(move: Move, harness: Harness) -> None:
+    path = Path(asks_about(harness, 107)["path"])
     assert path.read_bytes() == JPG
-    world.deletes(changes(world, OWEN, 107))
-    world.settle()
+    harness.deletes(changes(harness, OWEN, 107))
+    harness.settle()
     assert set(on_disk(move)) == {"105", "106", "106-preview"} and not path.exists()
 
 
 def test_an_edit_of_the_attachment_deletes_the_file_and_the_new_one_comes_from_telegram(
-    move: Move, world: World
+    move: Move, harness: Harness
 ) -> None:
-    now = world.file(PNG + b"NEW")
+    now = harness.file(PNG + b"NEW")
     now["photo"][0]["file_size"] = len(PNG) + 3
-    world.push("edited_business_message", changes(world, OWEN, 105, caption="mine", **now))
-    world.settle()
+    harness.push("edited_business_message", changes(harness, OWEN, 105, caption="mine", **now))
+    harness.settle()
     assert set(on_disk(move)) == {"106", "106-preview", "107"}
-    assert Path(asks_about(world, 105)["path"]).read_bytes() == PNG + b"NEW"
+    assert Path(asks_about(harness, 105)["path"]).read_bytes() == PNG + b"NEW"
 
 
 # --- an export can have anything in it ---
@@ -190,9 +190,9 @@ def test_a_link_in_an_export_is_not_followed(move: Move, tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize("number", ["import:2002/../2002/105", "import:2002/run.lock"])
-def test_a_number_in_another_form_never_names_a_file_on_the_disk(world: World, number: str) -> None:
+def test_a_number_in_another_form_never_names_a_file_on_the_disk(harness: Harness, number: str) -> None:
     """Only the import writes the right one. Telegram has none with a colon."""
     its = {"file_id": number, "file_unique_id": "x", "file_name": "a.txt"}
-    world.push("business_message", changes(world, MIRA, 900, document=its))
-    world.settle()
-    assert "path" not in asks_about(world, 900, person=MIRA) and world.telegram.downloads == [number]
+    harness.push("business_message", changes(harness, MIRA, 900, document=its))
+    harness.settle()
+    assert "path" not in asks_about(harness, 900, person=MIRA) and harness.telegram.downloads == [number]

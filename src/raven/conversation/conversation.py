@@ -1,6 +1,6 @@
 """The bot's side of the conversation with the agent: what the owner types, and the answers.
 
-`queue.py` says what goes to the agent next, and `agent/asking.py` is how. While the agent works, the text of an answer is only
+`queue.py` says what goes to the agent next, and `agent/work_requests.py` is how. While the agent works, the text of an answer is only
 on the way. What the owner sees comes from the end.
 """
 
@@ -11,18 +11,29 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
-from raven.agent.asking import AGAIN, AGENT, AgentLink, Asking, Callbacks, Instead, Kept, Traced, anew, run_of
-from raven.agent.ends import WHY, Tries
-from raven.agent.files import AgentFiles
+from raven.agent.attachments import AgentFiles
 from raven.agent.health import IS_AWAY
+from raven.agent.retry_policy import WHY, Tries
 from raven.agent.scheduler import NextRun
 from raven.agent.traces.trace import ALL
 from raven.agent.traces.traces import read
-from raven.chats.chats import Chats
-from raven.chats.known_links import links_of_all
-from raven.chats.shared import Shared
+from raven.agent.work_requests import (
+    AGAIN,
+    AGENT,
+    AgentLink,
+    Callbacks,
+    Instead,
+    Kept,
+    Traced,
+    WorkRequests,
+    anew,
+    run_of,
+)
+from raven.chats.allowed_links import links_of_all
+from raven.chats.owner_profile import OwnerProfile
 from raven.chats.state import File, OldCard, Sticker
-from raven.conversation.not_opened import NotTaken, problems, take
+from raven.chats.store import ChatStore
+from raven.conversation.not_opened import NotTakenError, problems, take
 from raven.conversation.preview import Preview
 from raven.conversation.questions import Questions, Typed
 from raven.conversation.queue import (
@@ -48,11 +59,11 @@ from raven.conversation.queue import (
 from raven.core import events as E
 from raven.core.clock import is_night
 from raven.core.events import Kind, NotOpened, Why
-from raven.core.files import Record, StateFile
 from raven.core.log import Log
+from raven.core.storage import Record, StateFile
 from raven.telegram.bot_chat import AWAY, REFUSED, BotChat
 from raven.telegram.links import Links, around_addresses, links_in
-from raven.telegram.styled import plain, units
+from raven.telegram.rich_text import plain, units
 from raven_interface.events import (
     Card,
     End,
@@ -116,7 +127,7 @@ class StickersOfOwner(Protocol):
 
 
 class CardsOfChats(Protocol):
-    """See `cards/from_agent.py`."""
+    """See `cards/agent_cards.py`."""
 
     def show(self, run: str, card: Card, typed: Sequence[str]) -> str: ...
 
@@ -183,8 +194,8 @@ class Conversation:
         folder: Path,
         state: StateFile[ConversationState],
         agent: AgentLink,
-        chats: Chats,
-        shared: Shared,
+        chats: ChatStore,
+        shared: OwnerProfile,
         bot_chat: BotChat,
         cards: CardsOfChats,
         files: AgentFiles,
@@ -207,7 +218,7 @@ class Conversation:
         self._state = state
         if state.was_damaged:
             agent.log.event(E.FILE_DAMAGED)
-        self._asking = Asking(agent, TRIES, Kept(lambda: self._state.now.asked, self._write))
+        self._asking = WorkRequests(agent, TRIES, Kept(lambda: self._state.now.asked, self._write))
         self._streams = Streams()
         self.preview = Preview(bot_chat.show_live, lambda: bot_chat.sent, agent.clock)
         self._heard: deque[tuple[str, Event]] = deque()  # From the threads of the runs to the loop.
@@ -276,7 +287,7 @@ class Conversation:
         with it, if anything is."""
         try:
             file = take(sent, self._chats)
-        except NotTaken as error:
+        except NotTakenError as error:
             return str(error)
         # What stands below a forwarded one is no word of the owner.
         text = "" if "forward_origin" in sent else sent.get("caption", "").strip()
@@ -555,7 +566,7 @@ class Conversation:
         return self._told(asked, end, log)
 
     def _again(self, asked: Asked, failures: int, at: int) -> Instead[Asked]:
-        """No run can succeed now, so the same words wait, and the owner hears of it from `Trouble`."""
+        """No run can succeed now, so the same words wait, and the owner hears of it from `HealthAlert`."""
         new = asked.with_new(work=anew(asked.work))
         return Instead(new, {"try_at": at}, self._changes(asked, self._ends[asked.work.id]))
 

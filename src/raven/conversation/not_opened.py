@@ -5,12 +5,12 @@ for. It comes from the app and not from Claude, so that they surely hear it.
 from collections.abc import Sequence
 from typing import Any
 
-from raven.chats.attachments import in_words
-from raven.chats.chats import UNKNOWN, Chats
-from raven.chats.files import file_in, length
+from raven.chats.attachment_errors import in_words
+from raven.chats.attachments import file_in, length
 from raven.chats.state import File
+from raven.chats.store import UNKNOWN, ChatStore
 from raven.core.events import FileKind, NotOpened
-from raven_interface.files import OWN
+from raven_interface.attachments import OWN
 
 YOURS, IN_A_CHAT = "the file that you sent", "{kind} in {name}'s chat"
 NOT_OPENED = "I couldn't open {file}: {why}"
@@ -38,23 +38,23 @@ YOUR_VOICE, VOICE_IN_A_CHAT = "Yours", "The one in {name}'s chat"
 OTHER_CONTENT = "I can look at photos, stickers, videos, documents and zip files, but not at this."
 
 
-class NotTaken(Exception):
+class NotTakenError(Exception):
     """Raven can't look at what the owner sent. The text is for them."""
 
 
-def take(message: dict[str, Any], chats: Chats) -> File:
+def take(message: dict[str, Any], chats: ChatStore) -> File:
     """The attachment that the owner sent to the bot."""
     file = file_in(message, chats.scrub_for_all)
     if file is None:
-        raise NotTaken(OTHER_CONTENT)
+        raise NotTakenError(OTHER_CONTENT)
     if file.kind is FileKind.VOICE_MESSAGE:
-        raise NotTaken(_no_voice(YOUR_VOICE, file.seconds))
+        raise NotTakenError(_no_voice(YOUR_VOICE, file.seconds))
     if file.too_large and not file.preview:
-        raise NotTaken(_not_opened(YOURS, file, NotOpened.TOO_LARGE))
+        raise NotTakenError(_not_opened(YOURS, file, NotOpened.TOO_LARGE))
     return file
 
 
-def problems(found: Sequence[tuple[int, File | None, NotOpened]], chats: Chats) -> str:
+def problems(found: Sequence[tuple[int, File | None, NotOpened]], chats: ChatStore) -> str:
     """Why the owner may get no full answer. Each one has its chat, or `OWN`."""
     lines = []
     for chat, file, why in found:

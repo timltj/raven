@@ -17,8 +17,8 @@ import pytest
 
 from raven_interface.work import PORT
 from tests.conftest import ROOT, Build
-from tests.raven.container.alone import alone
 from tests.raven.container.behind_proxy import FOR_THE_PROXY, BehindProxy, address_of_the_api
+from tests.raven.container.locks import alone
 from tests.raven.container.run import docker
 
 ON_THE_HOST, FOR_ALL, ONLY_THERE = 5481, 5482, 5483  # The last one is open as the page with the traces is.
@@ -146,7 +146,7 @@ class Containers:
         self._otherwise.write_text(OTHERWISE.format(name=self.name, proxy=proxy, **its))
 
     def compose(self, *arguments: str) -> None:
-        files = ("-f", str(ROOT / "container/compose.yaml"), "-f", str(self._otherwise))
+        files = ("-f", str(ROOT / "docker/compose.yaml"), "-f", str(self._otherwise))
         done = docker("compose", "-p", self.name, *files, *arguments, environment=self._files.environment)
         assert done.returncode == 0, done.stderr[-3000:]
 

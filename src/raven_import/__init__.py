@@ -16,5 +16,5 @@ Beside it, `backup.py` is the program of `./raven backup` and `./raven restore`.
 library for the encryption, and the one of the app doesn't.
 
 Start to read at `steps.py`. Nothing but `look.py` may print a name, a message or a path: only counts, the time zone of the
-settings, the age of the newest message, and the texts of `Refused`.
+settings, the age of the newest message, and the texts of `RefusedError`.
 """

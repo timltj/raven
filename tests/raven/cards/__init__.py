@@ -4,24 +4,24 @@ import json
 from typing import Any
 
 from tests.raven.fake_sdk import Uses
-from tests.raven.world import World
+from tests.raven.harness import Harness
 
 
-def version(world: World, person: int) -> str:
+def version(harness: Harness, person: int) -> str:
     """As Claude reads it."""
-    last = (world.data / f"history/{person}.jsonl").read_text().splitlines()[-1]
+    last = (harness.data / f"history/{person}.jsonl").read_text().splitlines()[-1]
     found: str = json.loads(last)["version"]
     return found
 
 
-def card(world: World, person: int, *parts: str, **fields: Any) -> Uses:
+def card(harness: Harness, person: int, *parts: str, **fields: Any) -> Uses:
     """Claude reads the chat, and then shows this card."""
     its = {"shows": "draft", "parts": [{"text": each} for each in parts], **fields}
-    return Uses("card", lambda: {"chat": person, "version": version(world, person), **its})
+    return Uses("card", lambda: {"chat": person, "version": version(harness, person), **its})
 
 
-def asks(world: World, *results: Any, text: str = "tell mira I'm late") -> str:
+def asks(harness: Harness, *results: Any, text: str = "tell mira I'm late") -> str:
     """The owner types this. Returns what the last tool said to Claude."""
-    world.agent.sdk.will([*results])
-    world.types(text)
-    return world.agent.sdk.heard[-1]
+    harness.agent.sdk.will([*results])
+    harness.types(text)
+    return harness.agent.sdk.heard[-1]

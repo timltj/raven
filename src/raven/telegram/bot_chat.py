@@ -17,8 +17,8 @@ from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.events import Button
 from raven.core.log import Log
-from raven.telegram.api import Refusal, Telegram, TelegramError, TelegramRejected
-from raven.telegram.styled import Styled, lines, title
+from raven.telegram.api import Refusal, Telegram, TelegramError, TelegramRejectedError
+from raven.telegram.rich_text import RichText, lines, title
 
 Json = dict[str, Any]
 COPY = "copy_text "  # The data of a button that copies the text after it.
@@ -133,14 +133,14 @@ class BotChat:
             toast = self._buttons[button](values, query["message"]["message_id"])
         try:
             self._telegram.call("answerCallbackQuery", callback_query_id=query["id"], text=toast)
-        except TelegramRejected:
+        except TelegramRejectedError:
             pass  # Telegram refuses an answer to an old tap. The tap itself still counts.
 
     # --- to the owner ---
 
     def tell(
         self,
-        text: Styled,
+        text: RichText,
         buttons: Buttons = (),
         sound: bool = True,
         wants_reply: bool = False,
@@ -165,7 +165,7 @@ class BotChat:
         except TelegramError:
             pass
 
-    def show_live(self, number: int, text: Styled, can_stop: bool, keep_on_stop: bool) -> None:
+    def show_live(self, number: int, text: RichText, can_stop: bool, keep_on_stop: bool) -> None:
         """Show an answer that is being written, or what Claude thinks: a preview that is no message, and that goes by itself. A
         new text with the same number takes the place of the one before. Without a text, Telegram says "Thinking…". With
         `can_stop`, it has a button, and `on_stop` gets the number."""
@@ -174,7 +174,7 @@ class BotChat:
             its |= {"can_stop": True, "keep_on_stop": keep_on_stop}
         self._telegram.call("sendMessageDraft", chat_id=self._app.now.owner, **its)
 
-    def edit(self, message: int, text: Styled, buttons: Buttons) -> bool:
+    def edit(self, message: int, text: RichText, buttons: Buttons) -> bool:
         """Show something else in a message. It makes no sound. True also if the message shows exactly that already,
         such as after a double tap. False if Telegram refuses, such as if it is gone."""
         try:
@@ -187,7 +187,7 @@ class BotChat:
                 reply_markup=_keyboard(buttons),
                 link_preview_options=NO_PREVIEW,
             )
-        except TelegramRejected as error:
+        except TelegramRejectedError as error:
             if error.code != 400:
                 raise
             return error.about is Refusal.NOT_MODIFIED
@@ -202,7 +202,7 @@ class BotChat:
         the message can come again."""
         try:
             message = int(self._telegram.call(method, chat_id=self._app.now.owner, **content)["message_id"])
-        except TelegramRejected as error:
+        except TelegramRejectedError as error:
             if error.code != 400:
                 raise
             return REFUSED
@@ -212,7 +212,7 @@ class BotChat:
     def put(
         self,
         place: str,
-        text: Styled,
+        text: RichText,
         buttons: Buttons = (),
         sound: bool = True,
         message: int | None = None,
@@ -232,18 +232,18 @@ class BotChat:
         self.discard([before] if before and before != message else [])
         return True
 
-    def _turn(self, message: int, text: Styled, buttons: Buttons) -> bool:
+    def _turn(self, message: int, text: RichText, buttons: Buttons) -> bool:
         """Show another page in this message. If that can't be, it goes."""
         if self.edit(message, text, buttons):
             return True
         self.discard([message])
         return False
 
-    def put_again(self, place: str, text: Styled) -> None:
+    def put_again(self, place: str, text: RichText) -> None:
         """Change the message that is in a place. If none is there, or it is gone, a new one comes."""
         self.put(place, text, message=self._app.now.places.get(place))
 
-    def correct(self, place: str, text: Styled) -> None:
+    def correct(self, place: str, text: RichText) -> None:
         """Change the message that is in a place, if it is still there. Nothing comes in place of one that is gone."""
         if message := self._app.now.places.get(place):
             try:
@@ -291,7 +291,7 @@ class BotChat:
             these = [*range(first, high + 1)]
             try:
                 self._telegram.call("deleteMessages", chat_id=self._app.now.owner, message_ids=these)
-            except TelegramRejected as error:
+            except TelegramRejectedError as error:
                 if error.code != 400:  # Such as too many calls. It goes on in a later step.
                     raise
                 if len(these) > 1:
@@ -313,7 +313,7 @@ class BotChat:
             try:
                 self._telegram.call(method, **its, **extra)
                 return
-            except TelegramRejected as error:
+            except TelegramRejectedError as error:
                 if error.code != 400:  # Such as too many calls. It comes again.
                     raise
         # The owner deleted it themselves, or they typed it and it is too old.

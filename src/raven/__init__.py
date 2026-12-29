@@ -5,6 +5,6 @@ Start at `app.py`: it has the loop, connects the features, and says who answers 
 
 - The features: `conversation`, `cards`, `memory`, `stickers` and `pages`.
 - What they share, from the bottom to the top: `core`, `telegram`, `chats` and `agent`.
-- `updates.py` reads what comes from Telegram, and `incoming.py` stores what is from the owner's chats.
+- `polling.py` reads what comes from Telegram, and `message_handler.py` stores what is from the owner's chats.
 - `settings.py` reads `.env`, and `cli.py` starts all of it.
 """

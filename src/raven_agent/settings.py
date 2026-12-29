@@ -9,7 +9,7 @@ NAMES = ("LOGIN", "NAME", "PRONOUNS", "TIME_ZONE", "SITES")
 LOGINS = ("plan", "key")
 
 
-class WrongSettings(Exception):
+class WrongSettingsError(Exception):
     """The text is safe to print."""
 
 
@@ -26,9 +26,9 @@ class AgentSettings:
 def read_settings(environment: Mapping[str, str]) -> AgentSettings:
     given = {name.removeprefix(PREFIX): value for name, value in environment.items() if name.startswith(PREFIX)}
     if strange := given.keys() - {*NAMES}:
-        raise WrongSettings(f"The agent got {len(strange)} settings that aren't for it.")
+        raise WrongSettingsError(f"The agent got {len(strange)} settings that aren't for it.")
     if given.get("LOGIN") not in LOGINS:
-        raise WrongSettings("The agent doesn't know how the owner pays for Claude. Type this: ./raven start")
+        raise WrongSettingsError("The agent doesn't know how the owner pays for Claude. Type this: ./raven start")
     return AgentSettings(
         login=given["LOGIN"],
         name=given.get("NAME", ""),

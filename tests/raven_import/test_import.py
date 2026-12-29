@@ -4,25 +4,25 @@ from collections.abc import Iterator
 
 import pytest
 
-from tests.raven.world import MIRA, OWEN, World
-from tests.raven_import.made_up import Move
+from tests.raven.harness import MIRA, OWEN, Harness
+from tests.raven_import.fake_export import Move
 
 CAT = "- Has a cat (the person wrote it, 20 Dec 2026, 100)\n"
 CHESS = "- Plays chess (the person wrote it, 21 Dec 2026, 103)\n"
 
 
 @pytest.fixture
-def raven(move: Move) -> Iterator[World]:
+def raven(move: Move) -> Iterator[Harness]:
     """The new Raven, right after its first start on what the import left."""
     move.claude_learns(CAT, CHESS)
     move.fill()
     assert "REFUSED" not in move.run("finish", which="yes")
-    world = move.start(AGENT="on")
-    yield world
-    world.agent.stop()
+    harness = move.start(AGENT="on")
+    yield harness
+    harness.agent.stop()
 
 
-def test_the_conversation_knows_each_person_from_the_first_word(raven: World) -> None:
+def test_the_conversation_knows_each_person_from_the_first_word(raven: Harness) -> None:
     raven.types("who has a cat?")
     assert "answer 1" in raven.told
     paths = [path for _, path in raven.agent.calls]

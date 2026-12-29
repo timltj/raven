@@ -9,7 +9,7 @@ from collections.abc import Callable
 from raven.agent.client import AgentClient
 from raven.agent.health import IS_AWAY, STOPS_ALL, Health, Problem
 from raven.agent.traces.trace_log import Mlflow
-from raven.chats.chats import Chats
+from raven.chats.store import ChatStore
 from raven.core.app_state import AppState
 from raven.core.clock import local, moment
 from raven.core.events import Button
@@ -17,8 +17,8 @@ from raven.core.log import Log
 from raven.telegram.access import Access
 from raven.telegram.api import TelegramError
 from raven.telegram.bot_chat import MENU, BotChat
-from raven.telegram.pages import TO_HELP, arrows
-from raven.telegram.styled import Styled, bold, code, lines, paragraphs, plain, title
+from raven.telegram.pagination import TO_HELP, arrows
+from raven.telegram.rich_text import RichText, bold, code, lines, paragraphs, plain, title
 
 MOST = 20  # Codes on a page. Telegram takes 4096 characters and shows at most 100 parts with a look.
 DISCONNECTED = Problem(
@@ -49,7 +49,7 @@ class Status:
         self,
         app: AppState,
         client: AgentClient,
-        chats: Chats,
+        chats: ChatStore,
         waiting: Callable[[], int],
         bot_chat: BotChat,
         access: Access,
@@ -122,7 +122,7 @@ class Status:
             plain(f"Before my last start: {before}. Drafts come again if it works. To try it now, ask me something."),
         )
 
-    def _all_good(self) -> Styled:
+    def _all_good(self) -> RichText:
         at, count = self._health.answered_at, self._waiting()
         return paragraphs(
             title("All good"),
@@ -137,7 +137,7 @@ class Status:
         is_today = local(at).date() == local(int(self._clock())).date()
         return f"{local(at):%H:%M}" if is_today else moment(at)
 
-    def _facts(self) -> Styled:
+    def _facts(self) -> RichText:
         error = self._app.now.last_error
         traces = "off" if self._mlflow is None else TRACES_ON if self._mlflow.answers() else TRACES_MISSING
         return lines(

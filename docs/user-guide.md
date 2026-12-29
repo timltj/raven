@@ -35,7 +35,7 @@ Everyone who writes to you also writes text that Claude reads. A message can say
 - **Only your tap sends.** Every call to Telegram passes one gateway. A tap on Send lets exactly the messages on that card through, to that person. Tests: [the gateway](../tests/raven/telegram/test_gateway.py), [a send](../tests/raven/cards/test_send.py).
 - **Claude can't send.** It runs in a container of its own, the agent, which has no Telegram token and can't call the bot. It can only propose a card. Test: [whatever the agent says](../tests/raven/cards/test_agent_cannot_send.py).
 - **Nothing goes out twice.** Each message is noted on the disk before it goes. If nobody can tell whether it arrived, it isn't sent again, and you hear it. Test: [a stop at every step](../tests/raven/cards/test_send_once.py).
-- **A stranger's message starts almost nothing.** The draft for it comes from a side session of Claude. That one knows only this person, and its one tool shows a card. It has no shell, no web and no files. Tests: [side sessions](../tests/raven_agent/side/test_session.py), [cards](../tests/raven_agent/side/test_draft.py).
+- **A stranger's message starts almost nothing.** The draft for it comes from a side session of Claude. That one knows only this person, and its one tool shows a card. It has no shell, no web and no files. Tests: [side sessions](../tests/raven_agent/side_sessions/test_session.py), [cards](../tests/raven_agent/side_sessions/test_draft.py).
 - **A proxy is the only way out.** The container of the agent has no internet, and can't reach your computer or your home network. The proxy lets through only messages to Claude, and the sites that you put on an allowlist. If it is down, nothing gets out. It also refuses a request that asks Anthropic to open an address, because that would get around the list. Test: [the proxy](../tests/raven/container/test_proxy_in_docker.py).
 - **Claude never sees a token.** The proxy adds your login to each request, and takes any other one away. So nothing that Claude reads can make it give your token away, or send your chats to another account. Test: [the agent in its container](../tests/raven/container/test_agent_in_docker.py).
 - **Nobody can pass as you.** The program says who wrote each message, with a fixed word. A name in Telegram changes nothing, and Claude can't change what a person wrote. Test: [who wrote it](../tests/raven/test_who_wrote.py).
@@ -165,7 +165,7 @@ Claude is told not to say who a person in a picture is.
 
 ## Your style
 
-Raven writes in your name, so it tries to sound like you. It looks at how you already write to that person, and at two short texts of yours: one on how you write, one with facts about you. [`example/`](../example) has both for a made-up person.
+Raven writes in your name, so it tries to sound like you. It looks at how you already write to that person, and at two short texts of yours: one on how you write, one with facts about you. [`examples/`](../examples) has both for a made-up person.
 
 Before a reply commits you to a day, money or a promise, Claude asks you. No draft tells the person about Raven. A draft for a serious message says so on its card, so that you review it. These three rest on the instructions for Claude and not on code. What holds in every case is that you see each reply before it goes out.
 

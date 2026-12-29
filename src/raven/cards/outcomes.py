@@ -9,8 +9,8 @@ from difflib import SequenceMatcher
 from enum import Enum
 
 from raven.agent.traces.trace import Feedback
-from raven.chats.chats import Chats
 from raven.chats.state import Card, label
+from raven.chats.store import ChatStore
 from raven.core.events import Shows
 from raven.telegram.bot_chat import REFUSED
 
@@ -38,7 +38,7 @@ class Became(Enum):
 class Outcomes:
     def __init__(
         self,
-        chats: Chats,
+        chats: ChatStore,
         keep: Callable[[Feedback], object] | None,
         hear: Callable[[int, Became], object] = lambda chat, became: None,
     ) -> None:
@@ -67,7 +67,7 @@ class Outcomes:
 
     def by_hand(self, chat: int, card: Card, text: str) -> Became:
         """The owner wrote this in the chat while the card was there. `text` is without private details, as it is stored."""
-        parts = [self._chats.scrub(chat, each) for each in parts_of(card)]
+        parts = [self._chats.redact(chat, each) for each in parts_of(card)]
         whole = "\n\n".join(parts)
         if text.split() == whole.split():
             return Became.SAME_WORDS

@@ -6,8 +6,8 @@ import pytest
 
 from raven.core import events as E
 from raven.core.events import Severity, Why, catalogue
-from raven.core.log import Log, NotLoggable
-from tests.raven.world import World
+from raven.core.log import Log, NotLoggableError
+from tests.raven.harness import Harness
 
 AT = 1798351205  # 27 Dec 2026, 14:00:05 in Perth.
 
@@ -27,7 +27,7 @@ def test_an_event_is_one_line_with_time_severity_code_name_and_fields() -> None:
 @pytest.mark.parametrize("value", ["hello", ["a"], 91234567, 2.5e9])
 def test_a_field_that_can_hold_a_private_text_or_number_is_refused(value: Any) -> None:
     lines: list[str] = []
-    with pytest.raises(NotLoggable) as refused:
+    with pytest.raises(NotLoggableError) as refused:
         make(lines).event(E.RUN_FAILED, why=value)
     assert lines == [] and "hello" not in str(refused.value) and "91234567" not in str(refused.value)
 
@@ -55,7 +55,7 @@ def test_all_events_of_one_run_have_its_id_and_its_chat() -> None:
 
 
 def test_a_run_id_cannot_carry_a_text() -> None:
-    with pytest.raises(NotLoggable):
+    with pytest.raises(NotLoggableError):
         make([]).in_run(2001, "hello mira")
 
 
@@ -104,8 +104,8 @@ def test_no_event_has_a_code_of_one_that_is_gone() -> None:
     assert gone & {event.code for event in catalogue()} == set()
 
 
-def test_a_failed_run_says_what_it_took(world: World) -> None:
-    world.claude.will_fail(Why.UNUSABLE)
-    world.draft()
-    [line] = world.events("run_failed")
+def test_a_failed_run_says_what_it_took(harness: Harness) -> None:
+    harness.claude.will_fail(Why.UNUSABLE)
+    harness.draft()
+    [line] = harness.events("run_failed")
     assert "why=unusable " in line and "steps=2 cost=0.01" in line and "seconds=" in line

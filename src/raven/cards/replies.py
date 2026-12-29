@@ -1,7 +1,7 @@
 """When Claude looks at a chat for a reply, and what follows from its answer.
 
 The other parts say what happened: `person_wrote`, `owner_wrote` or `changed`. Each of them only writes when the chat is due,
-and `next_run` then starts a side session of the agent (`at_agent.py`). The rules are in `due.py`: when that is, and if the
+and `next_run` then starts a side session of the agent (`draft_requests.py`). The rules are in `draft_policy.py`: when that is, and if the
 answer still counts. The new state is on the disk first, and what the owner sees follows from it.
 """
 
@@ -10,17 +10,17 @@ from collections.abc import Set as AbstractSet
 from typing import Any
 
 from raven.agent.scheduler import NextRun
-from raven.cards.answer import Answer
-from raven.cards.at_agent import AtAgent, Run
+from raven.cards.attachments import not_seen
 from raven.cards.cards import NO_STICKER, Cards
-from raven.cards.due import has_to_look, has_to_look_at_start, starts_at, why_dropped
-from raven.cards.files import not_seen
+from raven.cards.draft_policy import has_to_look, has_to_look_at_start, starts_at, why_dropped
+from raven.cards.draft_requests import DraftRequests, Run
 from raven.cards.new_messages import last_of_owner
 from raven.cards.outcomes import Became, Outcomes
+from raven.cards.proposal import Proposal
 from raven.cards.reactions import as_reaction
 from raven.cards.stickers import StickersOfOwner
-from raven.chats.chats import Chats
 from raven.chats.state import Card, Message
+from raven.chats.store import ChatStore
 from raven.core import events as E
 from raven.core.app_state import AppState
 from raven.core.clock import is_night
@@ -38,14 +38,14 @@ class Replies:
     def __init__(
         self,
         app: AppState,
-        chats: Chats,
+        chats: ChatStore,
         stickers: StickersOfOwner,
         cards: Cards,
         outcomes: Outcomes,
         clock: Callable[[], float],
         log: Log,
         wait: int,
-        at_agent: AtAgent,
+        at_agent: DraftRequests,
     ) -> None:
         """`wait`: seconds from the latest message of a person to the draft. A newer message starts them again."""
         self._at_agent = at_agent
@@ -155,7 +155,7 @@ class Replies:
             parts.append({"reaction": card.reaction, "react_to": card.react_to})
         return parts or card.for_owner
 
-    def finish(self, run: Run, answer: Answer) -> bool:
+    def finish(self, run: Run, answer: Proposal) -> bool:
         if why := self._why_dropped(run):
             if answer.shows is Shows.DRAFT and why is not Dropped.CHAT_GONE:  # Its traces are gone too.
                 self._outcomes.never_shown(run.log.run_id)
@@ -175,7 +175,7 @@ class Replies:
             run.log.event(E.RESULT_DROPPED, why=why)
         return why
 
-    def show_from_agent(self, chat: int, run_id: str, answer: Answer) -> Card | None:
+    def show_from_agent(self, chat: int, run_id: str, answer: Proposal) -> Card | None:
         """The conversation made this for a chat, from the messages as they are now. Returns the card, or None if nothing of
         it can be shown. If no reply is needed, the card of the chat goes."""
         fields = self._fields(chat, self._chats.messages(chat), answer) if answer.shows else {}
@@ -197,7 +197,7 @@ class Replies:
         if card and card.shows is not Shows.NOT_SURE:  # That one is about what the owner must check.
             self._cards.clear(chat, Became.NOT_NEEDED)
 
-    def _fields(self, chat: int, given: Sequence[Message], answer: Answer) -> dict[str, Any]:
+    def _fields(self, chat: int, given: Sequence[Message], answer: Proposal) -> dict[str, Any]:
         """The fields of a card for this answer. Empty if nothing of it can be shown."""
         if answer.shows is not Shows.DRAFT:
             return {"shows": answer.shows, "for_owner": answer.for_owner, "urgent": answer.urgent}
@@ -210,7 +210,7 @@ class Replies:
         note = NO_STICKER if is_missing else ""
         return {"shows": shows, "urgent": answer.urgent, "serious": answer.serious, "note": note, **draft}
 
-    def _draft(self, chat: int, given: Sequence[Message], answer: Answer) -> dict[str, Any]:
+    def _draft(self, chat: int, given: Sequence[Message], answer: Proposal) -> dict[str, Any]:
         """The fields of a card for a draft. What Claude made up, such as a number, isn't in them. All of them are empty if
         the answer is only the id of a sticker that isn't there: nobody sends that as a text."""
         sticker = self._stickers.find(chat, answer.sticker)

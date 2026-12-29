@@ -12,7 +12,7 @@ from typing import Protocol
 
 from raven.telegram.api import TelegramError
 from raven.telegram.links import break_links
-from raven.telegram.styled import Styled, italic, plain
+from raven.telegram.rich_text import RichText, italic, plain
 from raven_interface.events import Event, Taken, Text, Thinking
 
 EVERY = 1  # Seconds between two of them.
@@ -29,7 +29,7 @@ CAN_BE_TAPPED = re.compile(r"(?<![\w/<>])([@/#])(?=\w)")
 class Show(Protocol):
     """`BotChat.show_live`."""
 
-    def __call__(self, number: int, text: Styled, can_stop: bool, keep_on_stop: bool) -> object: ...
+    def __call__(self, number: int, text: RichText, can_stop: bool, keep_on_stop: bool) -> object: ...
 
 
 @dataclass
@@ -47,7 +47,7 @@ class Preview:
         self._sent = sent
         self._clock = clock
         self._answers: dict[str, _Answer] = {}  # By the id of their work, the oldest first.
-        self._shown: tuple[int, Styled, int] | None = None
+        self._shown: tuple[int, RichText, int] | None = None
         self._shown_at = 0.0
         self._try_at = 0.0
 

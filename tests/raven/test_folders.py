@@ -16,7 +16,7 @@ FEATURES = ["conversation", "cards", "memory", "stickers", "pages"]
 
 
 def imported(source: str) -> set[str]:
-    """All that a module imports from the app, such as `chats.chats.Chats`."""
+    """All that a module imports from the app, such as `chats.chats.ChatStore`."""
     modules = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -28,7 +28,7 @@ def imported(source: str) -> set[str]:
 
 
 def module_of(name: str) -> str:
-    """The module that has this name in it: `chats.chats` for `chats.chats.Chats`."""
+    """The module that has this name in it: `chats.chats` for `chats.chats.ChatStore`."""
     parts = name.split(".")
     longest_first = (".".join(parts[:count]) for count in range(len(parts), 0, -1))
     return next(each for each in longest_first if _path(each).with_suffix(".py").exists() or _path(each).is_dir())
@@ -67,7 +67,7 @@ def test_a_feature_uses_only_the_shared_parts_and_a_shared_part_only_the_ones_be
     ("module", "source"),
     [
         ("pages.new", "from raven.cards.cards import Cards"),
-        ("telegram.new", "from raven.chats.chats import Chats"),
+        ("telegram.new", "from raven.chats.store import Chats"),
         ("pages.new", "from raven.app import connect"),
     ],
 )

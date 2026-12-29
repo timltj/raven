@@ -9,8 +9,17 @@ import pytest
 
 from raven.core.clock import Night
 from raven.core.events import Severity
-from raven.settings import GONE, OF_CLAUDE, SETTINGS, Settings, WrongSettings, old_lines, read_settings, settings_from
-from tests.raven.world import made_up_settings
+from raven.settings import (
+    GONE,
+    OF_CLAUDE,
+    SETTINGS,
+    Settings,
+    WrongSettingsError,
+    old_lines,
+    read_settings,
+    settings_from,
+)
+from tests.raven.harness import made_up_settings
 
 NEEDED = {
     "RAVEN_TELEGRAM_TOKEN": "12:MADE-UP",
@@ -36,7 +45,7 @@ def lines(**values: str) -> str:
 
 
 def refused(text: str) -> str:
-    with pytest.raises(WrongSettings) as error:
+    with pytest.raises(WrongSettingsError) as error:
         settings_from(text)
     assert SECRET not in "".join(traceback.format_exception(error.value))
     return str(error.value)
@@ -84,11 +93,11 @@ def test_the_bot_starts_without_the_login_of_claude_and_never_with_it(tmp_path: 
     path.write_text("".join(each for each in lines().splitlines(True) if "CLAUDE" not in each))
     path.chmod(0o600)
     assert read_settings(path, for_bot=True).claude_token == ""
-    with pytest.raises(WrongSettings, match="RAVEN_CLAUDE_API_KEY is missing"):
+    with pytest.raises(WrongSettingsError, match="RAVEN_CLAUDE_API_KEY is missing"):
         read_settings(path)
     for short in OF_CLAUDE:
         path.write_text(f"{lines()}RAVEN_{short}={SECRET}\n" if short not in "CLAUDE_TOKEN" else lines())
-        with pytest.raises(WrongSettings, match="only the proxy may have it"):
+        with pytest.raises(WrongSettingsError, match="only the proxy may have it"):
             read_settings(path, for_bot=True)
 
 
@@ -261,17 +270,17 @@ def test_other_lines_and_comments_mean_nothing() -> None:
 
 def test_the_file_must_be_there_and_private(tmp_path: Path) -> None:
     path = tmp_path / ".env"
-    with pytest.raises(WrongSettings, match=r"cp \.env\.sample \.env"):
+    with pytest.raises(WrongSettingsError, match=r"cp \.env\.sample \.env"):
         read_settings(path)
     path.write_text(lines(CLAUDE_TOKEN=SECRET))
     path.chmod(0o644)
-    with pytest.raises(WrongSettings, match="chmod 600") as error:
+    with pytest.raises(WrongSettingsError, match="chmod 600") as error:
         read_settings(path)
     assert SECRET not in str(error.value)
     path.chmod(0o600)
     assert read_settings(path).claude_token == SECRET
     path.write_bytes(b"\xff\xfe" + SECRET.encode("utf-16-le"))
-    with pytest.raises(WrongSettings) as error:
+    with pytest.raises(WrongSettingsError) as error:
         read_settings(path)
     assert SECRET not in "".join(traceback.format_exception(error.value))
 

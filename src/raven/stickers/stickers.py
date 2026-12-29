@@ -1,7 +1,7 @@
 """The stickers that a draft can have, and what is on them.
 
 A sticker that the owner uses in a chat is known in that chat only. A pack that they gave the bot is for all chats, and
-Claude has looked at its stickers (`looks.py`). For a draft it chooses one by that. The app finds the sticker
+Claude has looked at its stickers (`descriptions.py`). For a draft it chooses one by that. The app finds the sticker
 only here, so Claude can't name any other one.
 """
 
@@ -12,17 +12,17 @@ from hashlib import blake2b
 from pathlib import Path
 from typing import Any
 
-from raven.agent.traces.forgotten import Forgotten
-from raven.chats.chats import Chats
-from raven.chats.files import file_in
+from raven.agent.traces.deletion import Deletion
+from raven.chats.attachments import file_in
 from raven.chats.state import File, Sticker, label
+from raven.chats.store import ChatStore
 from raven.core import events as E
 from raven.core.clock import MINUTE
 from raven.core.emoji import plain
-from raven.core.files import Record, StateFile
 from raven.core.log import Log
-from raven.core.safe_text import to_json
-from raven.telegram.api import Telegram, TelegramError, TelegramRejected
+from raven.core.sanitize import to_json
+from raven.core.storage import Record, StateFile
+from raven.telegram.api import Telegram, TelegramError, TelegramRejectedError
 
 Json = dict[str, Any]
 
@@ -56,7 +56,7 @@ class Packs(Record):
     news_waits: bool = False  # The owner doesn't have all of it yet.
     # Both by `Sticker.file`, because a sticker can be in several packs, and stays the same when its pack changes.
     shows: dict[str, str] = {}  # What Claude saw on it.
-    tries: dict[str, int] = {}  # So many runs began to look at it. See `looks.py`.
+    tries: dict[str, int] = {}  # So many runs began to look at it. See `descriptions.py`.
 
 
 @dataclass(frozen=True)
@@ -82,9 +82,9 @@ class Stickers:
     def __init__(
         self,
         data: Path,
-        chats: Chats,
+        chats: ChatStore,
         telegram: Telegram,
-        forgotten: Forgotten,
+        forgotten: Deletion,
         clock: Callable[[], float],
         log: Log,
     ) -> None:
@@ -305,7 +305,7 @@ def _files(packs: dict[str, list[Sticker]]) -> set[str]:
 
 def _is_gone(error: TelegramError) -> bool:
     """Telegram says that there is no such pack. After any other error, another try can help."""
-    return isinstance(error, TelegramRejected) and error.code == 400
+    return isinstance(error, TelegramRejectedError) and error.code == 400
 
 
 def _title(pack: Json) -> str:

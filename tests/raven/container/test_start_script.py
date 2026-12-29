@@ -18,7 +18,7 @@ from raven.settings import OF_CLAUDE, SETTINGS, settings_from
 from raven_agent.settings import AgentSettings, read_settings
 
 SCRIPT = Path(__file__).parents[3] / "raven"
-COMPOSE = "docker compose -p raven -f container/compose.yaml "
+COMPOSE = "docker compose -p raven -f docker/compose.yaml "
 LOGIN = "RAVEN_CLAUDE_TOKEN=MADE-UP-TOO\n"
 ABOUT = "RAVEN_NAME=Theo\nRAVEN_PRONOUNS=he/him\nRAVEN_TIME_ZONE=Australia/Perth\n"
 # A line with a "#" in front counts for nothing.
@@ -63,8 +63,8 @@ class Host:
         for each in (self.home, self.project, programs):
             each.mkdir()
         shutil.copy(SCRIPT, self.project)
-        (self.project / "container").mkdir()
-        shutil.copy(SCRIPT.parent / "container/envoy.yaml", self.project / "container")
+        (self.project / "docker").mkdir()
+        shutil.copy(SCRIPT.parent / "docker/envoy.yaml", self.project / "docker")
         (self.project / ".env").write_text(ENV)
         self.programs = programs
         for name in ("docker", "launchctl", "chown"):

@@ -11,10 +11,10 @@ import raven
 from raven.agent.client import ADDRESS
 from raven.core import events as E
 from raven.core.log import Log
-from raven.telegram.api import Gateway, TelegramUnknown, WritesToPeople
-from raven.telegram.styled import plain
+from raven.telegram.api import Gateway, TelegramUnknownError, WritesToPeopleError
+from raven.telegram.rich_text import plain
 from tests.raven.fake_telegram import OWNER, FakeTelegram
-from tests.raven.world import CONNECTION, MIRA, World
+from tests.raven.harness import CONNECTION, MIRA, Harness
 
 APP = Path(raven.__file__).parent
 
@@ -39,7 +39,7 @@ class Setup:
 )
 def test_a_call_that_could_write_to_a_person_never_leaves(method: str, params: dict[str, Any]) -> None:
     setup = Setup()
-    with pytest.raises(WritesToPeople) as refused:
+    with pytest.raises(WritesToPeopleError) as refused:
         setup.gateway.call(method, **params)
     assert setup.telegram.calls == [] and "HUSH" not in str(refused.value)
     assert setup.lines[0].split()[2:5] == ["ERROR", f"[{E.WRITE_REFUSED.code}]", E.WRITE_REFUSED.name]
@@ -58,10 +58,10 @@ class Passed:
 
     def call(self, method: str, **params: Any) -> Any:
         self.calls.append((method, params))
-        raise TelegramUnknown("lost")
+        raise TelegramUnknownError("lost")
 
     def download(self, file: str, most: int, seconds: float) -> bytes:
-        raise TelegramUnknown("lost")
+        raise TelegramUnknownError("lost")
 
 
 def gateway() -> tuple[Gateway, Passed]:
@@ -73,9 +73,9 @@ def test_an_approval_is_for_exactly_its_calls_each_one_once_also_if_the_answer_i
     door, telegram = gateway()
     with door.approval(MIRA, [ONE, TWO]):
         for method, params in (ONE, TWO):
-            with pytest.raises(TelegramUnknown):
+            with pytest.raises(TelegramUnknownError):
                 door.call(method, **params)
-            with pytest.raises(WritesToPeople):
+            with pytest.raises(WritesToPeopleError):
                 door.call(method, **params)
     assert telegram.calls == [ONE, TWO]
 
@@ -91,7 +91,7 @@ def test_an_approval_is_for_exactly_its_calls_each_one_once_also_if_the_answer_i
 )
 def test_an_approval_lets_nothing_else_through(other: tuple[str, dict[str, Any]]) -> None:
     door, telegram = gateway()
-    with door.approval(MIRA, [ONE, TWO]), pytest.raises(WritesToPeople):
+    with door.approval(MIRA, [ONE, TWO]), pytest.raises(WritesToPeopleError):
         door.call(other[0], **other[1])
     assert telegram.calls == []
 
@@ -100,7 +100,7 @@ def test_what_is_left_of_an_approval_is_void_after_it() -> None:
     door, telegram = gateway()
     with pytest.raises(ZeroDivisionError), door.approval(MIRA, [ONE]):
         raise ZeroDivisionError
-    with pytest.raises(WritesToPeople):
+    with pytest.raises(WritesToPeopleError):
         door.call(ONE[0], **ONE[1])
     assert telegram.calls == []
 
@@ -114,7 +114,7 @@ def test_what_is_left_of_an_approval_is_void_after_it() -> None:
 )
 def test_there_is_no_permit_for_another_chat_or_another_method(call: tuple[str, dict[str, Any]]) -> None:
     door, _ = gateway()
-    with pytest.raises(WritesToPeople), door.approval(MIRA, [ONE, call]):
+    with pytest.raises(WritesToPeopleError), door.approval(MIRA, [ONE, call]):
         raise AssertionError("it must not come this far")
 
 
@@ -128,7 +128,7 @@ def test_only_send_can_ask_for_an_approval_and_only_a_button_starts_it() -> None
 
 
 def test_nobody_gets_a_message_before_the_owner_has_paired() -> None:
-    with pytest.raises(WritesToPeople):
+    with pytest.raises(WritesToPeopleError):
         Setup(owner=None).gateway.call("sendMessage", chat_id=None, text="hi")
 
 
@@ -157,8 +157,8 @@ def test_no_part_of_the_app_has_another_way_to_telegram() -> None:
     assert "telegram." not in loop.split("class Bot:")[1]
 
 
-def test_the_parts_of_the_app_get_the_gateway(world: World) -> None:
-    world.expects_bugs = True
-    world.bot.parts.app.change(owner=None)
-    with pytest.raises(WritesToPeople):
-        world.bot.parts.bot_chat.tell(plain("hi"))
+def test_the_parts_of_the_app_get_the_gateway(harness: Harness) -> None:
+    harness.expects_bugs = True
+    harness.bot.parts.app.change(owner=None)
+    with pytest.raises(WritesToPeopleError):
+        harness.bot.parts.bot_chat.tell(plain("hi"))

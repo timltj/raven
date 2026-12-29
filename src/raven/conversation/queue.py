@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, fields, replace
 
 from raven.chats.state import OldCard
-from raven.core.files import Record
+from raven.core.storage import Record
 from raven_interface.work import NewConversation, Words
 
 MOST = 6  # Streams for words at once. What the owner types during an answer goes to the agent at once.

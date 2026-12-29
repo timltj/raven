@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from raven.chats.state import Card, Message
 from raven.core.events import By
 from raven.telegram.links import break_links
-from raven.telegram.styled import Styled, folded, lines, paragraphs, plain, quote, title, units
+from raven.telegram.rich_text import RichText, folded, lines, paragraphs, plain, quote, title, units
 
 MOST = 4096  # Telegram takes no longer message.
 MOST_LINES = 5  # More of them are folded, so that the draft stays in sight.
@@ -23,17 +23,17 @@ def last_of_owner(messages: Sequence[Message]) -> int:
     return max((each.id for each in messages if each.by is By.OWNER), default=0)
 
 
-def with_new(name: str, card: Card, messages: Sequence[Message], text: Styled) -> Styled:
+def with_new(name: str, card: Card, messages: Sequence[Message], text: RichText) -> RichText:
     """The whole card: the new messages of the chat, and then `text`, which always has its room."""
     since = last_of_owner(messages) if card.since is None else card.since
     new = [each.text for each in messages if each.by is By.PERSON and each.id > since]
     return paragraphs(_section(name, new, MOST - text.units - units("\n\n")), text)
 
 
-def _section(name: str, texts: list[str], room: int) -> Styled:
+def _section(name: str, texts: list[str], room: int) -> RichText:
     if not texts:
-        return Styled()
-    head, found = title("New from " + name), Styled()
+        return RichText()
+    head, found = title("New from " + name), RichText()
     if (whole := lines(head, _quoted(texts))).units <= room:
         return whole
     for left_out in range(len(texts) - 1, 0, -1):  # The newest ones matter most.
@@ -47,14 +47,14 @@ def _section(name: str, texts: list[str], room: int) -> Styled:
     if (left := room - head.units - 1) >= LEAST:
         return lines(head, _quoted([_start_of(texts[-1], left)]))
     nothing = plain(f"New messages that don't fit here: {len(texts)}.")
-    return nothing if nothing.units <= room else Styled()
+    return nothing if nothing.units <= room else RichText()
 
 
 def _left_out(count: int) -> str:
     return "1 earlier message doesn't fit here." if count == 1 else f"{count} earlier messages don't fit here."
 
 
-def _quoted(texts: list[str]) -> Styled:
+def _quoted(texts: list[str]) -> RichText:
     text = "\n".join(texts)
     count = sum(max(1, -(-units(line) // WIDTH)) for line in text.split("\n"))
     return folded(text) if count > MOST_LINES else quote(text)

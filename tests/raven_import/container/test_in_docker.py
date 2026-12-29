@@ -15,9 +15,9 @@ import pytest
 
 from tests.conftest import Build
 from tests.raven.fake_telegram import OWNER
-from tests.raven.made_up_files import PDF
-from tests.raven.world import MIRA, OWEN
-from tests.raven_import.made_up import PASSWORD, Export
+from tests.raven.harness import MIRA, OWEN
+from tests.raven.sample_files import PDF
+from tests.raven_import.fake_export import PASSWORD, Export
 from tests.raven_import.test_people_list import NEWER
 
 ROOT = Path(__file__).parents[3]

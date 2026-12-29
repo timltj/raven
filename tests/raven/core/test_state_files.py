@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from raven.agent.files import FilesState
-from raven.core.files import StateFile, write_whole
+from raven.agent.attachments import FilesState
+from raven.core.storage import StateFile, write_whole
 
 
 def test_a_field_that_does_not_exist_is_refused_and_nothing_is_written(tmp_path: Path) -> None:

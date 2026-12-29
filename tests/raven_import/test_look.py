@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 
 from raven_import.cli import main
-from tests.raven_import.made_up import Move
+from tests.raven_import.fake_export import Move
 
 Look = Callable[..., str]
 

@@ -1,6 +1,6 @@
 """Claude reads each chat for its first memory: one side session for each, the one with which the agent learns once a day
-(`raven_agent/side/learn.py`). It has no tool, and gives back a text. This program writes that text into the volume of the
-bot, and the bot gives it to the agent at its first start (`raven/memory/handover.py`).
+(`raven_agent/side_sessions/learn.py`). It has no tool, and gives back a text. This program writes that text into the volume of the
+bot, and the bot gives it to the agent at its first start (`raven/memory/migration.py`).
 
 A side session gets all messages that are stored, which can be many more than the bot keeps. After it, only the latest ones
 stay. It starts with an empty memory. If the chat has one from an earlier reading, that one stays until there is a new one.
@@ -15,19 +15,19 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 
 from raven.agent.history import FOLDER, History
-from raven.chats.shared import Shared
+from raven.chats.owner_profile import OwnerProfile
 from raven.core.clock import MINUTE
-from raven.core.files import write_whole
+from raven.core.storage import write_whole
 from raven.settings import Settings
-from raven_agent.choices import Chosen
-from raven_agent.files.memory import MemoryFolder
 from raven_agent.jobs import Job, StoredJob
+from raven_agent.preferences import Preferences
 from raven_agent.sdk import RealSdk, Sdk
-from raven_agent.side.learn import learn
-from raven_agent.side.session import SideSessions
+from raven_agent.side_sessions.learn import learn
+from raven_agent.side_sessions.session import SideSessions
 from raven_agent.skills import Skills
+from raven_agent.storage.memory import MemoryFolder
+from raven_import.errors import RefusedError
 from raven_import.notes import Reading
-from raven_import.refused import Refused
 from raven_import.volume import Volume
 from raven_interface.events import End, Reason
 from raven_interface.work import INDEX, Known, Learn, new_id
@@ -63,7 +63,7 @@ class DirectSdk(RealSdk):
 
 def read_chats(volume: Volume, me: Path, sdk: Sdk, chosen: list[int], say: Say) -> None:
     """Read these chats, and wait as long as that takes. It says how it goes on."""
-    Shared(volume.data, me, volume.log)  # Copies the voice and the facts, or says what is wrong with them.
+    OwnerProfile(volume.data, me, volume.log)  # Copies the voice and the facts, or says what is wrong with them.
     for chat, each in volume.notes.now.chats.items():  # What a stop left half done.
         if each.reading and len(messages := volume.chats.messages(chat)) > volume.settings.messages_kept:
             volume.write_history(chat, volume.kept(messages))
@@ -87,7 +87,7 @@ class FirstMemories:
         self._chats = folder / FOLDER
         self._memory = MemoryFolder(folder)
         self._memory.take(Known(voice="", facts="", people=[]))
-        self._side = SideSessions(sdk, Chosen(folder / "settings.json", sdk.models, Skills(folder)))
+        self._side = SideSessions(sdk, Preferences(folder / "settings.json", sdk.models, Skills(folder)))
 
     async def read(self, chat: int) -> None:
         async with self._room:
@@ -95,7 +95,7 @@ class FirstMemories:
             while tries < MOST_TRIES:
                 end, seconds = await self._learn(chat)
                 if end.why in NEEDS_OWNER:
-                    raise Refused(NEEDS_OWNER[end.why])
+                    raise RefusedError(NEEDS_OWNER[end.why])
                 if end.why in (Reason.PLAN_LIMIT, Reason.SERVICE_DOWN):  # It isn't about this chat.
                     if not self._is_waiting:
                         self._say(WAITS)

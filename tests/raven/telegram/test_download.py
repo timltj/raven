@@ -10,13 +10,13 @@ import pytest
 from raven.cli import quiet_libraries
 from raven.core.log import Log
 from raven.telegram.api import (
-    FileTooLarge,
+    FileTooLargeError,
     Gateway,
     TelegramClient,
     TelegramError,
-    TelegramNotReached,
-    TelegramRejected,
-    TelegramUnknown,
+    TelegramNotReachedError,
+    TelegramRejectedError,
+    TelegramUnknownError,
 )
 from tests.raven.fake_telegram import OWNER
 
@@ -60,7 +60,7 @@ def test_a_file_comes_through_the_gateway() -> None:
 
 def test_a_file_that_telegram_calls_too_large_is_not_downloaded() -> None:
     telegram, asked = client(gives(b"x"), file_size=101)
-    with pytest.raises(FileTooLarge):
+    with pytest.raises(FileTooLargeError):
         telegram.download("the-file", most=100, seconds=5)
     assert len(asked) == 1
 
@@ -74,21 +74,21 @@ def test_the_download_stops_at_the_limit_whatever_telegram_said() -> None:
             yield b"x" * 50
 
     telegram, _ = client(lambda _: httpx2.Response(200, content=endless()), file_size=10)
-    with pytest.raises(FileTooLarge):
+    with pytest.raises(FileTooLargeError):
         telegram.download("the-file", most=100, seconds=5)
     assert len(came) < 10
 
 
 def test_a_download_has_an_end() -> None:
     telegram, _ = client(gives(b"x"))
-    with pytest.raises(TelegramUnknown):
+    with pytest.raises(TelegramUnknownError):
         telegram.download("the-file", most=100, seconds=0)
 
 
 @pytest.mark.parametrize("path", [None, "photos/../x", "https://evil.test/x"])
 def test_a_path_that_is_none_is_not_asked_for(path: str | None) -> None:
     telegram, asked = client(gives(b"x"), file_path=path)
-    with pytest.raises(TelegramRejected):
+    with pytest.raises(TelegramRejectedError):
         telegram.download("the-file", most=100, seconds=5)
     assert len(asked) == 1
 
@@ -96,10 +96,10 @@ def test_a_path_that_is_none_is_not_asked_for(path: str | None) -> None:
 @pytest.mark.parametrize(
     ("file", "means"),
     [
-        (lambda request: httpx2.Response(404, text=str(request.url)), TelegramRejected),
-        (lambda request: httpx2.Response(302, headers={"location": f"{request.url}/x"}), TelegramRejected),
-        (fails(httpx2.ConnectError), TelegramNotReached),
-        (fails(httpx2.ReadTimeout), TelegramUnknown),
+        (lambda request: httpx2.Response(404, text=str(request.url)), TelegramRejectedError),
+        (lambda request: httpx2.Response(302, headers={"location": f"{request.url}/x"}), TelegramRejectedError),
+        (fails(httpx2.ConnectError), TelegramNotReachedError),
+        (fails(httpx2.ReadTimeout), TelegramUnknownError),
     ],
 )
 def test_the_address_is_in_no_log_and_no_error(

@@ -12,7 +12,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from raven.agent.client import AgentAway, AgentClient
+from raven.agent.client import AgentAwayError, AgentClient
 from raven.agent.scheduler import run_in_thread
 from raven_interface.events import Alive, Card, End, Event, Reason, Taken, Text, Thinking
 from raven_interface.work import Answer, NewConversation, Words, Work, new_id
@@ -150,7 +150,7 @@ def test_after_a_stop_in_the_middle_claude_hears_the_words_again_and_that_it_was
     lost, _ = talk.begins(work)
     until(lambda: talk.sdk.is_held)
     talk.agent.stop()
-    with pytest.raises(AgentAway):
+    with pytest.raises(AgentAwayError):
         lost.result(5)
     talk.sdk.holds = False
     talk.agent.start()
@@ -332,6 +332,6 @@ def test_nothing_but_an_id_gets_into_a_path(talk: Talk) -> None:
     secret = talk.agent.folder / "conversation.json"
     talk.says("one")
     for path in ("..%2Fconversation", "../conversation", "A" * 32):
-        with pytest.raises(AgentAway):
+        with pytest.raises(AgentAwayError):
             talk.client.forget(path)
     assert json.loads(secret.read_text())["session"]

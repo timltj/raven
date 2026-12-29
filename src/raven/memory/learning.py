@@ -9,15 +9,15 @@ from collections.abc import Set as AbstractSet
 from functools import partial
 from pathlib import Path
 
-from raven.agent.asking import AgentLink, Asking, Callbacks, Instead, Kept, Traced, anew, run_of
-from raven.agent.ends import Tries
+from raven.agent.retry_policy import Tries
 from raven.agent.scheduler import NextRun
-from raven.chats.chats import Chats
+from raven.agent.work_requests import AgentLink, Callbacks, Instead, Kept, Traced, WorkRequests, anew, run_of
+from raven.chats.store import ChatStore
 from raven.core import events as E
 from raven.core.clock import HOUR, MINUTE, local
 from raven.core.events import Kind
-from raven.core.files import Record, StateFile
 from raven.core.log import Log
+from raven.core.storage import Record, StateFile
 from raven_interface.events import End
 from raven_interface.work import Learn, new_id
 
@@ -41,7 +41,7 @@ class LearningState(Record):
 class AgentLearning:
     """A `Source` of runs. One at a time, so that the agent always has a free place for a card."""
 
-    def __init__(self, folder: Path, agent: AgentLink, chats: Chats, digest_at: int | None) -> None:
+    def __init__(self, folder: Path, agent: AgentLink, chats: ChatStore, digest_at: int | None) -> None:
         self._agent = agent
         self._chats = chats
         self._hour = ((WITHOUT_DIGEST if digest_at is None else digest_at) - 1) % 24
@@ -50,7 +50,7 @@ class AgentLearning:
         if self._state.was_damaged:
             agent.log.event(E.FILE_DAMAGED)
         kept = Kept(lambda: self._state.now.asked, lambda its, **more: self._state.change(asked=its, **more))
-        self._asking = Asking(agent, TRIES, kept)
+        self._asking = WorkRequests(agent, TRIES, kept)
 
     def changed_since(self, at: float) -> list[int]:
         """The chats with new memories, for the digest."""

@@ -2,12 +2,12 @@
 one message, which changes with each tap, as for `/memory`."""
 
 from raven.core.events import Button
-from raven.stickers.looks import StickerLooks
+from raven.stickers.descriptions import StickerDescriptions
 from raven.stickers.news import StickerNews, count_of
 from raven.stickers.stickers import Pack, Stickers
 from raven.telegram.bot_chat import MENU, PACK_LINK, BotChat
-from raven.telegram.pages import MOST, TO_HELP, arrows, one_page
-from raven.telegram.styled import lines, paragraphs, title
+from raven.telegram.pagination import MOST, TO_HELP, arrows, one_page
+from raven.telegram.rich_text import lines, paragraphs, title
 
 HOW_TO_ADD = "Send me a sticker, and I'll add the whole pack that it's from."
 YOURS = lines(
@@ -25,7 +25,7 @@ REMOVED = "Removed."
 
 
 class StickerPage:
-    def __init__(self, stickers: Stickers, looks: StickerLooks, news: StickerNews, bot_chat: BotChat) -> None:
+    def __init__(self, stickers: Stickers, looks: StickerDescriptions, news: StickerNews, bot_chat: BotChat) -> None:
         self._stickers = stickers
         self._looks = looks
         self._news = news

@@ -39,6 +39,7 @@ needs_export() {
     if [ -t 0 ]; then echo "Drag the folder of the export into this window, and press Enter. You won't see it."; fi
     IFS= read -rs typed || true
     while [[ $typed == *[[:space:]] ]]; do typed=${typed%?}; done
+    # shellcheck disable=SC2088  # The owner typed this sign.
     if [[ $typed == "~/"* ]]; then typed=$HOME/${typed#"~/"}; fi
     # A dragged folder comes with a "\" before each special sign.
     if [ ! -d "$typed" ]; then typed=$(printf '%s' "$typed" | sed 's/\\\(.\)/\1/g'); fi
@@ -68,7 +69,7 @@ build() {
     echo "Preparing ..."
     local account=1000  # The same account in the image as in ./raven, which says why.
     if ! is_mac && [ "$(id -u)" != 0 ]; then account=$(id -u); fi
-    docker build -q --build-arg "RAVEN_UID=$account" -f container/Dockerfile --target import -t "$IMAGE" . >/dev/null
+    docker build -q --build-arg "RAVEN_UID=$account" -f docker/Dockerfile --target import -t "$IMAGE" . >/dev/null
 }
 
 # The rest are options of Docker, then "--", then the step with its options.

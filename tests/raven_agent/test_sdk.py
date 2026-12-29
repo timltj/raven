@@ -7,12 +7,12 @@ from uuid import uuid4
 
 from claude_agent_sdk import ClaudeAgentOptions, PermissionResult, PermissionResultDeny, ToolPermissionContext, tool
 
-from raven_agent.choices import TOOLS
-from raven_agent.files.attachments import Attachments
+from raven_agent.preferences import TOOLS
 from raven_agent.prompt import CARDS
 from raven_agent.sdk import RealSdk
 from raven_agent.settings import AgentSettings
 from raven_agent.skills import DRAFTING, as_text
+from raven_agent.storage.attachments import Attachments
 from raven_interface.work import Settings
 
 

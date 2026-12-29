@@ -12,10 +12,10 @@ from pathlib import Path
 
 from raven.chats.state import Message
 from raven.core.events import By, FileKind
-from raven.incoming import UNREADABLE
-from raven_import.page import NO_PERSON, Page, Raw, RawChat
-from raven_import.refused import Refused
-from raven_import.sealed import DAMAGED, WRONG, Entry, Folder, Sealed
+from raven.message_handler import UNREADABLE
+from raven_import.decryption import DAMAGED, WRONG, EncryptedExport, Entry, Folder
+from raven_import.errors import RefusedError
+from raven_import.html_parser import NO_PERSON, Page, Raw, RawChat
 
 NO_OWNER = (
     "I can't tell which account in the export is yours. Make an export of all personal chats, and not of only one."
@@ -60,12 +60,12 @@ class Export:
     end: int  # The time of the newest message. That is the closest thing to when it was made.
     owner: Owner
     dialogs: list[Dialog]
-    sealed: Sealed  # Has what is in the attachments.
+    sealed: EncryptedExport  # Has what is in the attachments.
 
 
 def read_export(folder: Path, password: str) -> Export:
     """Read all of it, so that a damaged part is found before anything is stored."""
-    sealed = Sealed(folder, password)
+    sealed = EncryptedExport(folder, password)
     chats = [(_read(each), each.files) for each in sealed.chats()]
     messages = [each for chat, _ in chats for each in chat.messages]
     owner = _owner(chat for chat, _ in chats)
@@ -87,7 +87,7 @@ def _owner(chats: Iterable[RawChat]) -> Owner:
         names[owner.name] += count
     first = names.most_common(2)
     if not first or len(first) == 2 and first[0][1] == first[1][1]:
-        raise Refused(NO_OWNER)
+        raise RefusedError(NO_OWNER)
     name = first[0][0]
     ids = Counter({owner.id: count for owner, count in found.items() if owner.name == name and owner.id > 0})
     return Owner(ids.most_common(1)[0][0] if ids else 0, name)
@@ -101,9 +101,9 @@ def _read(folder: Folder) -> RawChat:
             parser.feed(page)
             parser.close()
         except WRONG:
-            raise Refused(DAMAGED) from None
+            raise RefusedError(DAMAGED) from None
     if not all(each.at for each in chat.messages):
-        raise Refused(DAMAGED)
+        raise RefusedError(DAMAGED)
     return chat
 
 
