@@ -1,6 +1,6 @@
 # Decisions
 
-Why Raven is built as it is. Each page has one decision that was a real choice, and what it costs. [DESIGN.md](../../DESIGN.md) has the rules that follow from them.
+Why Raven is built as it is. Each page has one decision that was a real choice, and what it costs. [The architecture](../architecture.md) has the rules that follow from them.
 
 1. [Only a tap sends](0001-only-a-tap-sends.md)
 2. [A connected bot, and no login as the owner](0002-a-connected-bot-and-no-login.md)

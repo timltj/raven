@@ -2,7 +2,7 @@
 
 The bot itself has only a part of them, in a file of its own without the login of Claude: `./raven start` writes it. Nothing
 else reads these files, and no folder of the app imports this file: `app.py` and `cli.py` give each part the values
-that it needs. After a change of `SETTINGS`, write `.env.sample` and the table in `docs/setup.md` again: see
+that it needs. After a change of `SETTINGS`, write `.env.sample` and the table in `docs/getting-started.md` again: see
 `tests/raven/test_settings_table.py`.
 """
 

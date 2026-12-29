@@ -1,6 +1,6 @@
 # Coding standards
 
-For a review. These are defaults: a good reason beats each of them. What a tool or a test checks isn't here, and the safety rules are in [DESIGN.md](DESIGN.md#safety-rules).
+For a review. These are defaults: a good reason beats each of them. What a tool or a test checks isn't here, and the safety rules are in [the architecture](docs/architecture.md#safety-rules).
 
 ## The code
 

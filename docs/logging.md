@@ -1,4 +1,4 @@
-# The log
+# Logging
 
 Each thing that Raven does is one line, with a code that never changes its meaning:
 

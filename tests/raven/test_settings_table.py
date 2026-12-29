@@ -1,4 +1,4 @@
-"""`.env.sample` and the table in `docs/setup.md` are the settings in `raven/settings.py`.
+"""`.env.sample` and the table in `docs/getting-started.md` are the settings in `raven/settings.py`.
 
 After a change there, write both again: uv run python -m tests.raven.test_settings_table
 """
@@ -13,7 +13,7 @@ from raven.settings import SETTINGS, Setting, settings_from
 from tests.raven.world import made_up_settings
 
 ROOT = Path(__file__).parents[2]
-README, SAMPLE = ROOT / "docs/setup.md", ROOT / ".env.sample"
+README, SAMPLE = ROOT / "docs/getting-started.md", ROOT / ".env.sample"
 BEGIN, END = "<!-- settings: made from settings.py -->\n", "<!-- end of the settings -->"
 HEAD = """\
 # All settings of the bot. Copy this file, and close the copy to other accounts:

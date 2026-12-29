@@ -1,4 +1,4 @@
-# Set up Raven
+# Getting started
 
 ## What you need
 
@@ -31,7 +31,7 @@
 
    `me/voice.md` says how you write, and `me/facts.md` has facts about you, which go to Claude with every draft. Raven copies both only once, at its first start or in the import. After that, tell the bot what should change.
 
-4. **Bring your old chats**, if you want to: [Start with your old chats](import.md). It needs Telegram for Mac, and has to happen before the first start.
+4. **Bring your old chats**, if you want to: [Start with your old chats](importing-chats.md). It needs Telegram for Mac, and has to happen before the first start.
 
 5. **Start it, and pair your account.** The log shows a code. Send it to your bot. From then on, it obeys only your account, and its welcome leads you through the next steps, up to your first draft.
 
@@ -60,7 +60,7 @@ What the host needs:
 
 - **Docker 28 or newer**, with Compose. An older one can't close the way from Claude to the host itself. With firewalld on Linux, take 28.3.3 or newer, because of [a gap](https://docs.docker.com/engine/release-notes/28/#2833) before it. `docker version` shows yours. On a Mac, use a current Docker Desktop.
 - **An ARM or Intel processor** with 64 bits.
-- **Memory:** the five containers may use up to 3.9 GB together. Without [traces](#look-at-what-claude-did), there are three, with up to 3 GB. A [backup with many attachments](import.md#limits) can need more.
+- **Memory:** the five containers may use up to 3.9 GB together. Without [traces](#traces), there are three, with up to 3 GB. A [backup with many attachments](importing-chats.md#limits) can need more.
 - **Disk:** a few GB for the images, and more while they are built. Your chats are small, but attachments from an import stay on the disk.
 
 **To move**, make a backup on the old host and restore it on the new one:
@@ -70,7 +70,7 @@ What the host needs:
 ./raven restore <file>
 ```
 
-The backup is one encrypted file with your chats, the conversation, the memory, the settings, the skills, `me/` and `.env`. Attachments that were opened aren't in it: they come again. [Traces](#look-at-what-claude-did) aren't in it, and a restore deletes those that are on the new host. You choose its password, with at least 12 signs. On the new host, you need this repository too, and after the restore you type `./raven start` there. Leave the old host off: two bots with the same token take messages away from each other. If you brought your old chats with many attachments, read [what a backup needs](import.md#limits).
+The backup is one encrypted file with your chats, the conversation, the memory, the settings, the skills, `me/` and `.env`. Attachments that were opened aren't in it: they come again. [Traces](#traces) aren't in it, and a restore deletes those that are on the new host. You choose its password, with at least 12 signs. On the new host, you need this repository too, and after the restore you type `./raven start` there. Leave the old host off: two bots with the same token take messages away from each other. If you brought your old chats with many attachments, read [what a backup needs](importing-chats.md#limits).
 
 A backup from an older Raven still opens. If it is from before there was one conversation, Raven takes the memory from it and begins a new conversation.
 
@@ -123,7 +123,7 @@ RAVEN_SITES=example.org,*.example.org
 - If something in the line can't work, the start says so, and what ran before goes on. An address with numbers, a `*` alone, a name twice, and the sites of Anthropic can't be on the list.
 - If a page needs a second site, for example because it sends you on to another name, add that one too.
 
-**Each site on the list is also a way out.** A message with a [prompt injection](how-it-works.md#the-safety-rules) could make Claude send words from your chats there. So add only sites that you need. Be careful with those where anyone can put up a page or a form, or can see what visitors ask for, and with `*` for them.
+**Each site on the list is also a way out.** A message with a [prompt injection](user-guide.md#the-safety-rules) could make Claude send words from your chats there. So add only sites that you need. Be careful with those where anyone can put up a page or a form, or can see what visitors ask for, and with `*` for them.
 
 ## Commands
 
@@ -152,7 +152,7 @@ The commands in the bot chat need no Claude, so they also work when your plan is
 
 To give the bot a pack of stickers, send it one sticker of that pack. That sticker goes from the chat once the bot has the pack, and one message names the packs that you added. If a pack changes later, send one again. Claude looks at each sticker once, up to 50 in a run. In December 2026, 50 stickers cost about $0.21 at the prices of the API. If you remove a pack and add it again, that costs another look. Stickers with a video cost more. The lines `RUN-002` in the log have the real cost.
 
-## Look at what Claude did
+## Traces
 
 A trace is the record of one run of Claude, such as an answer or a draft. Raven makes one for each run, and [MLflow](https://mlflow.org) shows them on a page that only the computer with Raven can open. They have the real text of your chats, so read [who can open the page](#who-can-read-it).
 
@@ -162,7 +162,7 @@ On a server, first type `ssh -L 5151:localhost:5151 your-server` on your own com
 
 **To turn them off,** put the line `RAVEN_TRACES=off` into `.env` and type `./raven start`. That removes MLflow's containers and deletes all traces. `./raven stop` keeps them. To get back the 1 GB of the image too, type `docker image rm raven-mlflow:local`. To turn them on again, delete the line. The start then loads MLflow, about 300 MB.
 
-To see a trace before you set Raven up, [make one of a made-up chat](development.md#see-a-made-up-trace).
+To see a trace before you set Raven up, [make one of a made-up chat](../CONTRIBUTING.md#see-a-made-up-trace).
 
 ### What is in a trace
 
@@ -183,8 +183,8 @@ To see a trace before you set Raven up, [make one of a made-up chat](development
 
 - **30 days.** Then each trace is deleted.
 - **What is deleted in a chat goes sooner.** If a message is edited or deleted, all traces that can have its text go, usually within a minute. That takes other traces of the same chat with it, and those of the conversation if it read that chat.
-- **Deleted words can come back in a new trace**, as long as [the conversation still knows them](how-it-works.md#what-it-remembers).
-- **"Forget that" deletes no trace.** To delete all of them at once, [turn traces off](#look-at-what-claude-did), start, and turn them on again.
+- **Deleted words can come back in a new trace**, as long as [the conversation still knows them](user-guide.md#what-it-remembers).
+- **"Forget that" deletes no trace.** To delete all of them at once, [turn traces off](#traces), start, and turn them on again.
 - If you remove a sticker pack, all traces go, because nobody knows which ones have its descriptions.
 - If MLflow is broken at that moment, the traces go before the next one comes. While Raven is off, nothing is deleted. That happens at the next start.
 - **A backup has no traces**, and a restore deletes those on the computer where you do it.

@@ -17,7 +17,7 @@ raven = "raven.cli:main"
 [dependency-groups]
 # All that the agent needs. Its image gets only these.
 agent = [
-    "claude-agent-sdk==0.2.205",  # Fixed: see "Update the Agent SDK" in docs/development.md.
+    "claude-agent-sdk==0.2.205",  # Fixed: see "Update the Agent SDK" in CONTRIBUTING.md.
     "pydantic>=2",
     "starlette",
     "tzdata",
@@ -36,7 +36,7 @@ module-name = ["raven", "raven_agent", "raven_import", "raven_interface"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# One worker for each core. The tests with Docker run only with `-m docker`: see docs/development.md.
+# One worker for each core. The tests with Docker run only with `-m docker`: see CONTRIBUTING.md.
 addopts = "-n auto --dist loadgroup -m 'not docker' --strict-markers"
 markers = ["docker: needs Docker, so it runs only with -m docker."]
 tmp_path_retention_policy = "failed"

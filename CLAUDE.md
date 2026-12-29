@@ -17,11 +17,11 @@ A private assistant for the Telegram chats of one person, the owner. With the Cl
 - `./raven` starts, stops and backs up all of it, and is the only way to the Docker volumes. What Raven knows is in `raven-data` (the chats) and `raven-agent` (the conversation and the memory). `raven-traces` has the text of the runs, and is at `http://localhost:5151`.
 - The owner sees and changes the memory in their bot chat. `me/` only fills it at the first start of a new installation, so a change there does nothing later. `example/` has the same for a made-up person.
 - `./raven backup`, `./raven restore` and `./raven-import look` are for the owner in their own Terminal: the first two ask for a password, and the last one shows names and words. Run another step of `./raven-import` only when the owner asks. The folder and the password of an export go only through its input, never into a command.
-- `./raven logs` has no private text. `docs/log.md` says what each code means and what to do. If you need to know which chat a short code is, ask the owner to send `/status` to their bot and tap **Details**, and don't print that answer elsewhere.
+- `./raven logs` has no private text. `docs/logging.md` says what each code means and what to do. If you need to know which chat a short code is, ask the owner to send `/status` to their bot and tap **Details**, and don't print that answer elsewhere.
 
 ## When you change the code
 
-- `DESIGN.md` has the decisions and the safety rules. It is long: read the part about what you change if you touch a safety rule, or how the programs work together.
+- `docs/architecture.md` has the decisions and the safety rules. It is long: read the part about what you change if you touch a safety rule, or how the programs work together.
 - Here, the tests of what you changed and `uv run mypy` are enough, and `uv run pre-commit run --all-files` formats the code. CI runs everything on the pull request, and `main` takes only a green one.
 - A new safety rule in the code gets a test.
 - If a sentence that protects the owner now tells Claude something else, run the prompt injection tests with the real Claude before it goes live: `tests/raven/prompt_injection/real/go.sh`. They cost some of the owner's plan, so ask before each run.

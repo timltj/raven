@@ -26,7 +26,7 @@ needs_settings() {
 }
 
 needs_me() {
-    [ -d me ] || stop "There is no me/. docs/setup.md says how to make it."
+    [ -d me ] || stop "There is no me/. docs/getting-started.md says how to make it."
     folder "$PWD/me" /app/me readonly
 }
 

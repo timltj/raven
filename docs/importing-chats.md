@@ -1,8 +1,8 @@
-# Start with your old chats
+# Importing chats
 
 The import fills Raven once from an export of your own chats, before its first start. Claude reads the last 12 months of each chat, at most 2,000 messages, and writes the first memories. The bot then keeps the latest 200 messages of each chat, with their photos, videos and files.
 
-It needs only the export and its password. But only **Telegram for Mac** makes an export in this form. The steps themselves run on any host, once the export is there. Do steps 1 to 3 of [Set up Raven](setup.md) first, and don't start the bot yet: after its first start, nothing more can come in.
+It needs only the export and its password. But only **Telegram for Mac** makes an export in this form. The steps themselves run on any host, once the export is there. Do steps 1 to 3 of [Set up Raven](getting-started.md) first, and don't start the bot yet: after its first start, nothing more can come in.
 
 ## Steps
 
@@ -52,7 +52,7 @@ It needs only the export and its password. But only **Telegram for Mac** makes a
 
    If something is wrong in all of them, correct the instructions for Claude. Then `./raven-import again` asks which chats Claude shall read once more, and `./raven-import rest` does it.
 
-8. **Start the bot**, and go on with [step 5 of the setup](setup.md#steps): pair your account, and connect the bot. Do it soon, because what is written between the export and the connection is missing. A chat whose last message is older than 24 hours gets no card until the person writes again.
+8. **Start the bot**, and go on with [step 5 of the setup](getting-started.md#steps): pair your account, and connect the bot. Do it soon, because what is written between the export and the connection is missing. A chat whose last message is older than 24 hours gets no card until the person writes again.
 
    ```sh
    ./raven start

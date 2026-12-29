@@ -1,4 +1,4 @@
-# How Raven works
+# User guide
 
 ## What you can type
 
@@ -41,13 +41,45 @@ Everyone who writes to you also writes text that Claude reads. A message can say
 - **Nobody can pass as you.** The program says who wrote each message, with a fixed word. A name in Telegram changes nothing, and Claude can't change what a person wrote. Test: [who wrote it](../tests/raven/test_who_wrote.py).
 - **The log holds no private text.** A field can be only a number, yes or no, or a word from a list. Everything else is refused. Test: [a whole day in the log](../tests/raven/test_private_words.py). A trace does hold the text, so it is kept apart from the log, and never leaves your host.
 
-**What they don't stop:** the conversation reads all your chats. A prompt injection that works could carry words out through a web search or a site on your allowlist. The `auto` mode of the Agent SDK, a second check of what Claude does, makes this harder and can't rule it out. [The design](../DESIGN.md#what-is-weaker-and-why) lists this and everything else that is weaker than it could be.
+**What they don't stop:** the conversation reads all your chats. A prompt injection that works could carry words out through a web search or a site on your allowlist. The `auto` mode of the Agent SDK, a second check of what Claude does, makes this harder and can't rule it out. [The design](architecture.md#known-limitations) lists this and everything else that is weaker than it could be.
 
 [Prompt injection tests](../tests/raven/prompt_injection/attacks.py) play made-up chats in which someone tries to give Claude orders: in a message, in a file, on a sticker or on a web page. They run with a made-up Claude that obeys, so they show what holds when an attack works.
 
 ## What happens inside
 
-Three containers do the work. The **bot** talks to Telegram and stores your chats. The **agent** runs Claude through the [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview). The **proxy** is the agent's only way out. The [README](../README.md#architecture) has the picture, and how a message becomes a draft.
+Three containers do the work. The **bot** talks to Telegram and stores your chats. The **agent** runs Claude through the [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview). The **proxy** is the agent's only way out. The [README](../README.md#architecture) has the picture.
+
+**Someone writes to you:**
+
+```mermaid
+%%{init: {"sequence": {"width": 130, "actorMargin": 20, "messageMargin": 30}}}%%
+sequenceDiagram
+  autonumber
+  actor P as Person
+  actor Y as You
+  participant T as Telegram<br/>Bot API
+  participant B as raven<br/>bot
+  participant C as raven-agent<br/>Agent SDK
+  participant X as raven-proxy<br/>Envoy
+  participant A as Claude API
+
+  P->>T: "can we meet at 3?"
+  T-->>B: update (long polling)
+  Note over B: removes private details,<br/>stores it, waits for<br/>5 quiet seconds
+  B->>C: a card for this chat, please
+  Note over C: side session:<br/>one person, one tool
+  C->>X: Messages API, without a login
+  X->>A: the same, with your login
+  A-->>C: a draft
+  C-->>B: proposes the card
+  B->>T: sendMessage: the card
+  T->>Y: card with Send
+  Y->>T: tap on Send
+  T-->>B: callback_query
+  Note over B: newest card? chat<br/>unchanged? under 24 h?<br/>Notes it on the disk
+  B->>T: sendMessage with<br/>business_connection_id
+  T->>P: exactly what the card shows
+```
 
 **You ask something:**
 
@@ -91,7 +123,7 @@ sequenceDiagram
 
 **Once a day**, an hour before the digest, a side session reads the new messages of each chat and brings the memory of that person up to date. The digest names these chats.
 
-What each part keeps is on the disk before the next one hears of it. So after a stop of either one, nothing is lost, and no message goes out twice. Raven has no database: the chats, the memory and the sessions of Claude are files. Only [traces](setup.md#look-at-what-claude-did), which are on until you turn them off, are in the database of MLflow, and Raven works the same without them.
+What each part keeps is on the disk before the next one hears of it. So after a stop of either one, nothing is lost, and no message goes out twice. Raven has no database: the chats, the memory and the sessions of Claude are files. Only [traces](getting-started.md#traces), which are on until you turn them off, are in the database of MLflow, and Raven works the same without them.
 
 ## What it remembers
 
@@ -107,7 +139,7 @@ Claude is told to leave out plans and free time, because they change. If a reply
 
 ## The web
 
-A search always works. A page opens only if its site is on your allowlist, which is empty at first. [The setup guide](setup.md#let-raven-open-a-site) says how to add one. If a page is blocked, Raven says so.
+A search always works. A page opens only if its site is on your allowlist, which is empty at first. [The setup guide](getting-started.md#let-raven-open-a-site) says how to add one. If a page is blocked, Raven says so.
 
 ## Attachments and stickers
 
@@ -145,7 +177,7 @@ Before a reply commits you to a day, money or a promise, Claude asks you. No dra
 - **No code can check the words of a web search.** The instructions forbid Claude to put private words there without your wish. If you don't want that risk, turn off both the web search and the commands in `/settings`, because a command can search too, and leave the allowlist empty.
 - **Some links don't open.** A link that only Claude wrote is broken, because it could carry private words away. One that you or a person wrote opens, and in an answer also one that Claude found on the web.
 - **24 hours to send.** Telegram lets a bot write only [in the 24 hours after a message from the person](https://core.telegram.org/bots/api#businessbotrights). Later, you can still copy the draft and send it yourself.
-- **No old messages.** Telegram gives a bot nothing from before it was connected. An [import](import.md) can fill it once from an export of your chats, which only Telegram for Mac makes in this form.
+- **No old messages.** Telegram gives a bot nothing from before it was connected. An [import](importing-chats.md) can fill it once from an export of your chats, which only Telegram for Mac makes in this form.
 - **Drafts see the latest five attachments** that came since you last wrote in the chat. If one can't be opened or is left out, the card says so, and the draft comes without it.
 - **Private chats only.** Groups and bots are never stored.
 - **Private details are removed by patterns.** Phone numbers, email addresses and surnames go before a message is stored, but the patterns can miss one, and street addresses stay in. A link can lose such a part too, and then may not open. An attachment goes to Claude as it is, and what Claude saves isn't checked for them.

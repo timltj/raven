@@ -6,7 +6,7 @@ updates:
     schedule: {interval: weekly}
     groups: {libraries: {patterns: ["*"]}}
     ignore:
-      # By hand: see "Update the Agent SDK" and the part about MLflow in docs/development.md.
+      # By hand: see "Update the Agent SDK" and the part about MLflow in CONTRIBUTING.md.
       - dependency-name: claude-agent-sdk
       - dependency-name: mlflow-skinny
   - package-ecosystem: docker

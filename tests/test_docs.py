@@ -43,7 +43,7 @@ def _headings(page: Path) -> set[str]:
 
 
 def test_a_backup_opens_with_the_lines_of_the_setup_guide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    guide = (ROOT / "docs/setup.md").read_text(encoding="utf-8")
+    guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
     lines = re.findall(r"<!-- a test runs exactly these lines -->\n```python\n(.*?)```", guide, flags=re.DOTALL)
     assert len(lines) == 1
     assert "raven" not in lines[0]  # Nothing of Raven is needed for it.

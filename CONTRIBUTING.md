@@ -1,4 +1,4 @@
-# Work on the code
+# Contributing
 
 You need [uv](https://docs.astral.sh/uv/), and Docker 28 or newer for the tests with the real containers.
 
@@ -11,9 +11,9 @@ uv run mypy
 
 Both run in parallel, with one worker for each core. Two worktrees can run the second one at once, if Docker has 8 GB of memory. CI runs all of them, so here you only need those of what you changed. The second one is for `container/`, the proxy, how the agent starts Claude, the traces, the import and the backup. A file with such tests has a name that ends in `_in_docker.py`, and without `-m docker` they are left out, also if you name the file. To follow one test with a debugger, add `-n 0`.
 
-Most tests need no network. They put made-up Telegram updates and a clock in, and check the calls to Telegram and the lines of the log that come out. The bot and the agent both run in them, with a made-up Claude in place of the SDK. The tests with Docker use the real SDK and the real proxy, with a made-up Claude API behind it, so they cost nothing either. On GitHub, [`ci.yml`](../.github/workflows/ci.yml) runs all of them for each pull request, in parts at the same time, and also checks the types and looks for secrets.
+Most tests need no network. They put made-up Telegram updates and a clock in, and check the calls to Telegram and the lines of the log that come out. The bot and the agent both run in them, with a made-up Claude in place of the SDK. The tests with Docker use the real SDK and the real proxy, with a made-up Claude API behind it, so they cost nothing either. On GitHub, [`ci.yml`](.github/workflows/ci.yml) runs all of them for each pull request, in parts at the same time, and also checks the types and looks for secrets.
 
-Start at `Bot.step` in [`app.py`](../src/raven/app.py), which is one turn of the loop. The same file connects the features, and says who answers each button. For the agent, start at [`server.py`](../src/raven_agent/server.py), which takes the calls of the bot, and at [`sdk.py`](../src/raven_agent/sdk.py), which has all that Raven sets in the Agent SDK. [DESIGN.md](../DESIGN.md) has every decision and safety rule, and [GLOSSARY.md](../GLOSSARY.md) the words.
+Start at `Bot.step` in [`app.py`](src/raven/app.py), which is one turn of the loop. The same file connects the features, and says who answers each button. For the agent, start at [`server.py`](src/raven_agent/server.py), which takes the calls of the bot, and at [`sdk.py`](src/raven_agent/sdk.py), which has all that Raven sets in the Agent SDK. [The architecture](docs/architecture.md) has every decision and safety rule, and [GLOSSARY.md](GLOSSARY.md) the words.
 
 The `__init__.py` of each folder says more about it.
 
@@ -36,9 +36,9 @@ The `__init__.py` of each folder says more about it.
 | `container/` | The images, the containers, and the settings of the proxy |
 | `tests/` | The tests, in the same folders. `tests/raven/world.py` is the made-up Telegram and Claude |
 
-In `src/raven/`, a feature uses only the shared folders `core`, `telegram`, `chats` and `agent`, and [this page](adrs/0025-the-bot-is-ordered-by-feature.md) says why.
+In `src/raven/`, a feature uses only the shared folders `core`, `telegram`, `chats` and `agent`, and [this page](docs/adrs/0025-the-bot-is-ordered-by-feature.md) says why.
 
-The few rules for a change are in [CLAUDE.md](../CLAUDE.md), for people and for coding agents. [The bot](../src/raven/CLAUDE.md) and [the agent](../src/raven_agent/CLAUDE.md) have one more each. [CODING_STANDARDS.md](../CODING_STANDARDS.md) has the defaults for a review.
+The few rules for a change are in [CLAUDE.md](CLAUDE.md), for people and for coding agents. [The bot](src/raven/CLAUDE.md) and [the agent](src/raven_agent/CLAUDE.md) have one more each. [CODING_STANDARDS.md](CODING_STANDARDS.md) has the defaults for a review.
 
 ## The prompt injection tests with the real Claude
 
@@ -79,7 +79,7 @@ For Databricks, [log in](https://docs.databricks.com/aws/en/dev-tools/cli/authen
 
 ## Updates
 
-[Dependabot](../.github/dependabot.yml) opens a pull request each week for the libraries, the images and the GitHub actions, and `ci.yml` tests it. `main` takes a change only through a pull request with a green run. Every image is fixed by its digest, so a build today and one next month are the same. Three things are left to you, because they need a look at more than the tests: MLflow, the Agent SDK and Envoy.
+[Dependabot](.github/dependabot.yml) opens a pull request each week for the libraries, the images and the GitHub actions, and `ci.yml` tests it. `main` takes a change only through a pull request with a green run. Every image is fixed by its digest, so a build today and one next month are the same. Three things are left to you, because they need a look at more than the tests: MLflow, the Agent SDK and Envoy.
 
 ## Update the Agent SDK
 
@@ -89,7 +89,7 @@ It has a fixed version, so an update is always your decision. The [Agent SDK](ht
 2. Put the new version into `pyproject.toml`, and run `uv lock`.
 3. Open a pull request, where CI runs all tests. Those in `tests/raven/container/` use the real SDK. An update can lose a guard without an error, and only they show it.
 4. If they name a tool or a skill that Raven doesn't know, decide if Claude may have it, and in which group of `/settings` it belongs.
-5. If the proxy now refuses a request that the SDK needs, look at [`check.lua`](../container/check.lua). It refuses each tool of Anthropic's servers that it doesn't know. Allow a new one only if it can't open an address and can't run code.
+5. If the proxy now refuses a request that the SDK needs, look at [`check.lua`](container/check.lua). It refuses each tool of Anthropic's servers that it doesn't know. Allow a new one only if it can't open an address and can't run code.
 
 ## Update Envoy
 
