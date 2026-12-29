@@ -38,7 +38,7 @@ The `__init__.py` of each folder says more about it.
 
 In `src/raven/`, a feature uses only the shared folders `core`, `telegram`, `chats` and `agent`, and [this page](adrs/0025-the-bot-is-ordered-by-feature.md) says why.
 
-What a change needs is in [CLAUDE.md](../CLAUDE.md), which holds for people and for coding agents. [The bot](../src/raven/CLAUDE.md) and [the agent](../src/raven_agent/CLAUDE.md) have one more each. [CODING_STANDARDS.md](../CODING_STANDARDS.md) is for the review.
+The few rules for a change are in [CLAUDE.md](../CLAUDE.md), for people and for coding agents. [The bot](../src/raven/CLAUDE.md) and [the agent](../src/raven_agent/CLAUDE.md) have one more each. [CODING_STANDARDS.md](../CODING_STANDARDS.md) has the defaults for a review.
 
 ## The prompt injection tests with the real Claude
 
@@ -75,7 +75,7 @@ For Databricks, [log in](https://docs.databricks.com/aws/en/dev-tools/cli/authen
 
 **Never send traces of real chats there.** They hold what other people wrote to you, word for word, and those people never agreed to that. On another server, others may be able to read them, and Raven can't delete them there when someone deletes a message. So Raven has no setting for the address, and the command above reads only the page of the made-up traces.
 
-`mlflow-skinny` in `pyproject.toml` and the image of MLflow in `container/Dockerfile` have the same version, and a test checks it. After an update, run `uv run pytest -m docker` with `test_traces_in_docker.py`, `test_forgotten_in_docker.py` and `test_agent_and_page_in_docker.py` from `tests/raven/container/`: they also show that nothing deleted is left in its files, and that Claude can't open its page.
+`mlflow-skinny` in `pyproject.toml` and the image of MLflow in `container/Dockerfile` have the same version, and a test checks it. After an update, the tests with Docker on the pull request also show that nothing deleted is left in its files, and that Claude can't open its page.
 
 ## Updates
 
@@ -87,10 +87,10 @@ It has a fixed version, so an update is always your decision. The [Agent SDK](ht
 
 1. Read [what is new](https://github.com/anthropics/claude-agent-sdk-python/blob/main/CHANGELOG.md).
 2. Put the new version into `pyproject.toml`, and run `uv lock`.
-3. Run all tests, also those with Docker (`uv run pytest -m docker`). Those in `tests/raven/container/` use the real SDK. An update can lose a guard without an error, and only they show it.
+3. Open a pull request, where CI runs all tests. Those in `tests/raven/container/` use the real SDK. An update can lose a guard without an error, and only they show it.
 4. If they name a tool or a skill that Raven doesn't know, decide if Claude may have it, and in which group of `/settings` it belongs.
 5. If the proxy now refuses a request that the SDK needs, look at [`check.lua`](../container/check.lua). It refuses each tool of Anthropic's servers that it doesn't know. Allow a new one only if it can't open an address and can't run code.
 
 ## Update Envoy
 
-The proxy and the page of the traces use the same image of [Envoy](https://www.envoyproxy.io), with a fixed version in `container/`. After an update, run the tests with Docker: `test_proxy_in_docker.py` tries each way around the allowlist.
+The proxy and the page of the traces use the same image of [Envoy](https://www.envoyproxy.io), with a fixed version in `container/`. After an update, CI is the check: `test_proxy_in_docker.py` tries each way around the allowlist.

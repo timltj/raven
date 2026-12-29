@@ -2,7 +2,7 @@
 
 Raven reads the chats that its owner opened to it, and prepares replies in their voice. The owner sends them with one tap. "The owner" is the person whose Telegram account it is. `GLOSSARY.md` defines the terms, `README.md` and `docs/how-it-works.md` have the diagrams, and `docs/log.md` has the table of all log codes.
 
-It is thin on purpose. Claude decides, and code only guards. And what the Claude Agent SDK does by itself, nobody writes again: Raven uses its defaults, and has code only for Telegram, the cards, Send, and what is stored about a chat. Don't add code that second-guesses Claude.
+It is thin on purpose. Claude decides, and code only guards. And what the Claude Agent SDK does by itself, nobody writes again: Raven uses its defaults, and has code only for Telegram, the cards, Send, and what is stored about a chat.
 
 Decisions 1 to 15 are agreed. The sections after them are engineering choices, and can change if the decisions still hold.
 
@@ -50,9 +50,9 @@ These are no part of that decision. They showed in the build, or were so before:
 - **A site on the list can lead to a private address.** Envoy checks only the first address of a name. If that one gives no answer, it tries the next. So the owner of a site on the list could lead Claude to something in the network of the host. Only they could do that, and nothing in Envoy closes it.
 - **The page with the traces has no password.** Everyone who uses the computer can open it.
 
-## Safety rules (each one needs a test)
+## Safety rules
 
-For a new rule, add a test. Then break the rule on purpose in a copy, and see the test fail. Where a rule rests on the instructions for Claude and not on code, it says so. `tests/raven/prompt_injection/` tries those with made-up chats.
+A rule in the code has a test. Where a rule rests on the instructions for Claude and not on code, it says so. `tests/raven/prompt_injection/` tries those with made-up chats.
 
 Only the owner's tap sends:
 

@@ -1,6 +1,6 @@
 # Raven
 
-A private assistant for the Telegram chats of one person, the owner. With the Claude Agent SDK it prepares replies, sends one when the owner taps, and answers questions about the chats. The owner is most likely who you talk to. Read `DESIGN.md` before you change code, and use the terms in `GLOSSARY.md`.
+A private assistant for the Telegram chats of one person, the owner. With the Claude Agent SDK it prepares replies, sends one when the owner taps, and answers questions about the chats. The owner is most likely who you talk to. `GLOSSARY.md` has the words.
 
 ## Rules
 
@@ -21,13 +21,14 @@ A private assistant for the Telegram chats of one person, the owner. With the Cl
 
 ## When you change the code
 
-- Here, run the tests of what you changed, `uv run mypy` and `uv run pre-commit run --all-files`. CI runs all tests, also those with Docker, on the pull request, and must be green before a new version goes live.
-- Each safety rule in `DESIGN.md` has a test. For a new rule, add one, then break the rule in a copy and see the test fail.
-- After a change to the instructions for Claude, the prompt injection tests must run with the real Claude before it goes live: `tests/raven/prompt_injection/real/go.sh`. They cost some of the owner's plan, so ask before each run.
-- Before you change the form of a stored file, read `src/raven/core/version.py`.
-- For something new in the log, add an event at the end of its area in `core/events.py`, and never change what a code means. A field can only be a number, yes or no, or a word of the program.
-- Correct `README.md`, `docs/`, `DESIGN.md` and `GLOSSARY.md` in the same commit. The pictures come from `docs/art/draw.py`: change that, draw them again, and look at them. A decision that was a real choice gets a page in `docs/adrs/`.
-- To review a change, read `CODING_STANDARDS.md`.
+- `DESIGN.md` has the decisions and the safety rules. It is long: read the part about what you change if you touch a safety rule, or how the programs work together.
+- Here, the tests of what you changed and `uv run mypy` are enough, and `uv run pre-commit run --all-files` formats the code. CI runs everything on the pull request, and `main` takes only a green one.
+- A new safety rule in the code gets a test.
+- If a sentence that protects the owner now tells Claude something else, run the prompt injection tests with the real Claude before it goes live: `tests/raven/prompt_injection/real/go.sh`. They cost some of the owner's plan, so ask before each run.
+- If you change the form of a stored file, `src/raven/core/version.py` says when its number goes up. Without that, an older Raven can lose data.
+- Correct a document where it would now mislead a reader. `docs/art/draw.py` draws the pictures.
+- A decision gets a page in `docs/adrs/` if it is hard to reverse, surprising, and had a real alternative.
+- `CODING_STANDARDS.md` is for a review.
 
 ## When the owner wants a reply, or tells you a fact
 
