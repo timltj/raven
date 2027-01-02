@@ -1,11 +1,13 @@
 """The token stays out of the log, and one long failure is one line."""
 
+import json
 import logging
 import shutil
 import subprocess
 import sys
 import traceback
 from collections.abc import Callable
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -173,6 +175,39 @@ def test_one_long_failure_is_one_line(harness: Harness, monkeypatch: pytest.Monk
         "telegram_works",
         "app_stopped",
     ]
+
+
+def test_the_log_says_how_long_the_host_slept(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """So a closed lid doesn't look like trouble with Telegram. Only the clock on the wall goes on meanwhile."""
+    monkeypatch.setattr("time.time", lambda: 3600.0 * len(harness.log))  # An hour is over once the first line is there.
+    fails = TelegramUnknownError("x")
+    run(harness, monkeypatch, None, fails, fails, None, KeyboardInterrupt())
+    assert harness.log[1].endswith("slept=3600")
+
+
+def test_after_a_sleep_of_the_host_telegram_is_heard_again_soon(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The connection is dead and says nothing, so the look for updates ends only with its time. The next one works."""
+    harness.settle()
+    telegram, polls, waited = harness.telegram.call, count(1), list[float]()
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        method = request.url.path.rsplit("/")[-1]
+        poll = next(polls) if method == "getUpdates" else 0
+        if poll == 1:
+            waited.append(request.extensions["timeout"]["read"])
+            raise httpx2.ReadTimeout("x", request=request)
+        if poll == 3:
+            raise KeyboardInterrupt
+        return httpx2.Response(200, json={"ok": True, "result": telegram(method, **json.loads(request.content))})
+
+    monkeypatch.setattr(harness.telegram, "call", TelegramClient(TOKEN, httpx2.MockTransport(answer)).call)
+    monkeypatch.setattr(cli, "Bot", lambda **_: harness.bot)
+    monkeypatch.setattr("time.sleep", waited.append)
+    harness.log.clear()
+    cli.run(made_up_settings(), harness.data)
+    assert sum(waited) <= 15 and not harness.events("telegram_fails")
 
 
 def test_a_full_disk_is_a_line_and_no_stop(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:

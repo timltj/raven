@@ -82,8 +82,6 @@ class CardFor(Sent):
     name: str  # The first name of the person, as they call themselves.
     files: list[int] = []  # The messages with an attachment that it looks at. The agent has them already.
     maybe_sent: list[str] = []  # Messages of drafts, and nobody knows if they arrived.
-    emojis: dict[str, list[str]] = {}  # Of the stickers that a card can have.
-    stickers: str = ""  # A line for each sticker, with its id and what is on it. Empty if nobody has looked at them.
 
 
 class Correct(Sent):
@@ -131,6 +129,7 @@ class Answer(Sent):
 
     event: str  # Its id.
     said: str = ""  # To a `Card`: one or more sentences of the app for Claude.
+    is_done: bool = False  # To a `Card` of a side session: Claude has nothing more to do, so the session ends.
     # To a `Question`, by the text of each question, as the SDK takes them: labels with ", " between them, or what the owner
     # typed.
     answers: dict[str, str] = {}

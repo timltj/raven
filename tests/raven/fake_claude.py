@@ -37,7 +37,7 @@ class FakeClaude:
     @property
     def requests(self) -> list[Side]:
         """The sessions that were asked for a card."""
-        return [each for each in self._agent.sdk.sides if each.options.allowed_tools == ["card"]]
+        return [each for each in self._agent.sdk.sides if "card" in each.options.allowed_tools]
 
     def _next(self, side: Side) -> Any:
         if not self.results:

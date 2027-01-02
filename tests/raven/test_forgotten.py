@@ -11,7 +11,7 @@ from raven.core.storage import write_whole
 from tests.raven.agent.traces.test_traces import reads
 from tests.raven.crash import Crash
 from tests.raven.harness import MIRA, OWEN, Harness
-from tests.raven.stickers.test_descriptions import gives, pack, says
+from tests.raven.stickers.test_descriptions import gives, pack, says, searches
 from tests.raven.stickers.test_page import removes
 
 Json = dict[str, Any]
@@ -134,6 +134,7 @@ def test_what_was_on_a_sticker_goes_when_the_owner_removes_the_pack(harness: Har
     pack(harness, "wave", "luck")
     says(harness, wave="a cat", luck="a ZEBRA")
     gives(harness)
+    searches(harness, "ZEBRA")
     hears(harness, "hi")
     before = {each.run for each in harness.mlflow.traces}
     assert {each.kind for each in harness.mlflow.traces} == {"stickers", "reply"} and "ZEBRA" in text_of(harness)

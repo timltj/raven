@@ -24,7 +24,7 @@ A line holds no name, message, draft, memory or token, so you can paste the log 
 | `CONN-002` | `disconnected` | WARNING | No chat comes in. Connect the bot again in Telegram's settings. |
 | `CONN-003` | `foreign_connection` | WARNING | Another account connected the bot. Nothing of it is stored. |
 | `TG-001` | `telegram_fails` | WARNING | Telegram gives no answer. The bot tries again by itself. |
-| `TG-002` | `telegram_works` | INFO | Telegram answers again. |
+| `TG-002` | `telegram_works` | INFO | Telegram answers again. The field says how many seconds of it the host slept, such as with its lid closed. |
 | `TG-003` | `write_refused` | ERROR | The gateway stopped a call that could write to a person. This is a bug. |
 | `TG-004` | `update_unreadable` | ERROR | The bot can't read an update and skips it. Look at the real chat. |
 | `TG-005` | `bot_token_refused` | CRITICAL | Telegram doesn't accept the token of the bot. Put a new one in .env. |
@@ -83,5 +83,5 @@ A line holds no name, message, draft, memory or token, so you can paste the log 
 | `ALERT-001` | `link_broken` | WARNING | Claude wrote a link that is in no message. It can't be opened now. |
 | `ALERT-002` | `trouble_told` | INFO | The owner has the one message that Claude can't work now, and why. |
 | `ALERT-003` | `trouble_over` | INFO | Claude works again, so that message is gone. |
-| `ALERT-004` | `digest_told` | INFO | The digest of this evening. If it is empty, the owner gets none. |
+| `ALERT-004` | `digest_told` | INFO | The digest of the day, or one that was missed. If it is empty, the owner gets none. |
 <!-- end of the log codes -->

@@ -204,7 +204,12 @@ FOREIGN_CONNECTION = Event(
 # --- TG: Telegram ----------------------------------------------------------------------
 
 TELEGRAM_FAILS = Event("TG-001", "telegram_fails", WARNING, "Telegram gives no answer. The bot tries again by itself.")
-TELEGRAM_WORKS = Event("TG-002", "telegram_works", INFO, "Telegram answers again.")
+TELEGRAM_WORKS = Event(
+    "TG-002",
+    "telegram_works",
+    INFO,
+    "Telegram answers again. The field says how many seconds of it the host slept, such as with its lid closed.",
+)
 WRITE_REFUSED = Event(
     "TG-003", "write_refused", ERROR, "The gateway stopped a call that could write to a person. This is a bug."
 )
@@ -374,7 +379,10 @@ TROUBLE_TOLD = Event(
 )
 TROUBLE_OVER = Event("ALERT-003", "trouble_over", INFO, "Claude works again, so that message is gone.")
 DIGEST_TOLD = Event(
-    "ALERT-004", "digest_told", INFO, "The digest of this evening. If it is empty, the owner gets none."
+    "ALERT-004",
+    "digest_told",
+    INFO,
+    "The digest of the day, or one that was missed. If it is empty, the owner gets none.",
 )
 # ALERT-005 was for a question of the app without an answer. No other event may have this code.
 

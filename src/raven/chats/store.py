@@ -32,7 +32,7 @@ GONE = ".gone-"  # A folder that is being deleted.
 
 class ChatStore:
     def __init__(self, data: Path, app: AppState, kept: int, log: Log) -> None:
-        """`kept`: so many of the latest messages of a chat are here. The older ones are only in Telegram."""
+        """`kept`: at most so many of the latest messages of a chat are here. The older ones are only in Telegram."""
         self.kept = kept
         self._root = data / "chats"
         self._app = app
@@ -109,9 +109,13 @@ class ChatStore:
         return self._app.now.first_start_at
 
     def put(self, chat: int, message: Message) -> None:
-        """Store a message under its number, or its new words. The oldest one goes if there are too many."""
+        """Store a message under its number, or its new words. If there are too many, a tenth of them goes at once. So the first
+        one stays the same for a while, and Claude's service can keep what the drafts of this chat begin with."""
         others = [each for each in self.messages(chat) if each.id != message.id]
-        self._write_history(chat, sorted([*others, message], key=lambda each: each.id)[-self.kept :])
+        messages = sorted([*others, message], key=lambda each: each.id)
+        if len(messages) > self.kept:
+            messages = messages[-(self.kept - self.kept // 10) :]
+        self._write_history(chat, messages)
 
     def remove(self, chat: int, numbers: set[int]) -> None:
         self._write_history(chat, [each for each in self.messages(chat) if each.id not in numbers])

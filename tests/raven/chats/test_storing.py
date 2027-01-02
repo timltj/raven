@@ -105,14 +105,18 @@ def test_content_that_is_no_text_has_a_label(harness: Harness) -> None:
     assert lines(harness) == ["[photo] look", "[sticker 😄]", "[a message that I can't read]"]
 
 
-def test_only_the_latest_messages_stay(harness: Harness) -> None:
+def test_only_the_latest_messages_stay_and_the_oldest_go_several_at_once(harness: Harness) -> None:
+    """If one went with each new one, no draft in a full chat would begin like the one before, and each would cost the whole
+    chat again."""
     harness.settings = {"MESSAGES_KEPT": "20"}
     harness.start()
-    for number in range(23):
+    first = []
+    for number in range(24):
         harness.owner_writes(MIRA, f"message {number}")
-    for _ in range(3):
         harness.settle()
-    assert len(lines(harness)) == 20 and lines(harness)[0] == "message 3"
+        assert len(lines(harness)) <= 20 and lines(harness)[-1] == f"message {number}"
+        first.append(lines(harness)[0])
+    assert first == ["message 0"] * 20 + ["message 3"] * 3 + ["message 6"]
 
 
 def test_there_is_no_database_and_only_the_owners_account_can_open_the_files(harness: Harness) -> None:

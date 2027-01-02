@@ -64,10 +64,11 @@ class Telegram(Protocol):
         """What is in a file: its number at Telegram, how many bytes it may have, and how long this may take."""
 
 
-# How long one call may take. The loop stands still in it, so what is only a sign gets less: "typing" and the
-# preview of an answer, which comes again and again.
+# How long one call may take. The loop stands still in most, so what is only a sign gets less: "typing" and the preview
+# of an answer, which comes again and again. So does a look for updates, beside the wait that it asks for: to ask again
+# loses nothing.
 SECONDS = 15
-SECONDS_FOR_A_SIGN = {"sendChatAction": 3, "sendMessageDraft": 1}
+SECONDS_FOR = {"sendChatAction": 3, "sendMessageDraft": 1, "getUpdates": 5}
 FILE_PATH = re.compile(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", re.ASCII)
 
 
@@ -109,8 +110,8 @@ class Gateway:
         return self._telegram.call(method, **params)
 
     def download(self, file: str, most: int, seconds: float) -> bytes:
-        """It only reads, so it needs no approval. It is the one method that a run may use beside the loop: it changes
-        nothing here."""
+        """It only reads, so it needs no approval. Beside the loop, only this and the look for updates may be used:
+        they change nothing here."""
         return self._telegram.download(file, most, seconds)
 
     def _is_for_owner(self, method: str, params: dict[str, Any]) -> bool:
@@ -135,7 +136,7 @@ class TelegramClient:
         self._files = f"https://api.telegram.org/file/bot{token}/"
 
     def call(self, method: str, **params: Any) -> Any:
-        seconds = SECONDS_FOR_A_SIGN.get(method, SECONDS)
+        seconds = SECONDS_FOR.get(method, SECONDS)
         wait = params.get("timeout", 0) if method == "getUpdates" else 0
         try:
             response = self._http.post(method, json=params, timeout=wait + seconds)

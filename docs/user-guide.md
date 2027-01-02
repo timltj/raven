@@ -35,7 +35,7 @@ Everyone who writes to you also writes text that Claude reads. A message can say
 - **Only your tap sends.** Every call to Telegram passes one gateway. A tap on Send lets exactly the messages on that card through, to that person. Tests: [the gateway](../tests/raven/telegram/test_gateway.py), [a send](../tests/raven/cards/test_send.py).
 - **Claude can't send.** It runs in a container of its own, the agent, which has no Telegram token and can't call the bot. It can only propose a card. Test: [whatever the agent says](../tests/raven/cards/test_agent_cannot_send.py).
 - **Nothing goes out twice.** Each message is noted on the disk before it goes. If nobody can tell whether it arrived, it isn't sent again, and you hear it. Test: [a stop at every step](../tests/raven/cards/test_send_once.py).
-- **A stranger's message starts almost nothing.** The draft for it comes from a side session of Claude. That one knows only this person, and its one tool shows a card. It has no shell, no web and no files. Tests: [side sessions](../tests/raven_agent/side_sessions/test_session.py), [cards](../tests/raven_agent/side_sessions/test_draft.py).
+- **A stranger's message starts almost nothing.** The draft for it comes from a side session of Claude. That one knows only this person. It can show you a card and search your stickers, and nothing else. It has no shell, no web and no files. Tests: [side sessions](../tests/raven_agent/side_sessions/test_session.py), [cards](../tests/raven_agent/side_sessions/test_draft.py).
 - **A proxy is the only way out.** The container of the agent has no internet, and can't reach your computer or your home network. The proxy lets through only messages to Claude, and the sites that you put on an allowlist. If it is down, nothing gets out. It also refuses a request that asks Anthropic to open an address, because that would get around the list. Test: [the proxy](../tests/raven/container/test_proxy_in_docker.py).
 - **Claude never sees a token.** The proxy adds your login to each request, and takes any other one away. So nothing that Claude reads can make it give your token away, or send your chats to another account. Test: [the agent in its container](../tests/raven/container/test_agent_in_docker.py).
 - **Nobody can pass as you.** The program says who wrote each message, with a fixed word. A name in Telegram changes nothing, and Claude can't change what a person wrote. Test: [who wrote it](../tests/raven/test_who_wrote.py).
@@ -67,7 +67,7 @@ sequenceDiagram
   T-->>B: update (long polling)
   Note over B: removes private details,<br/>stores it, waits for<br/>5 quiet seconds
   B->>C: a card for this chat, please
-  Note over C: side session:<br/>one person, one tool
+  Note over C: side session:<br/>one person, a card<br/>and your stickers
   C->>X: Messages API, without a login
   X->>A: the same, with your login
   A-->>C: a draft
@@ -127,7 +127,7 @@ What each part keeps is on the disk before the next one hears of it. So after a 
 
 ## What it remembers
 
-- **The chats:** the latest 200 messages of each.
+- **The chats:** up to 200 of the latest messages of each.
 - **The memory:** one file for each person, one about how you write, and one with facts about you. Claude saves what you tell it at once, and learns from your chats once a day. It notes for each line who said it, on which day and in which message. If someone edits or deletes a message, the lines that came from it are corrected.
 - **The conversation**, until `/clear`.
 

@@ -2,6 +2,7 @@
 for a quiet moment in the bot chat, and needs no Claude."""
 
 from collections.abc import Callable
+from datetime import timedelta
 
 from raven.chats.store import ChatStore
 from raven.core import events as E
@@ -39,14 +40,17 @@ class Digest:
         self._log = log
 
     def tell(self) -> None:
-        """Tell today's digest if it is time, in place of the last one. If there is nothing to say, that one just goes.
-        If the host was off or the owner wasn't quiet until midnight, the next one comes on the next evening, and not at
-        night."""
+        """Tell the digest if it is time, in place of the last one. If there is nothing to say, that one just goes. If the
+        host was off or the owner wasn't quiet until midnight, it comes after the night."""
         if self._hour is None:
             self._bot_chat.empty(DIGEST)
             return
-        now = int(self._clock())
-        if local(now).hour < self._hour or local(self._app.now.digest_at).date() == local(now).date():
+        now, last = int(self._clock()), self._app.now.digest_at
+        today = local(now).replace(hour=0, minute=0, second=0)
+        is_late = local(now).hour < self._hour  # Then it is the one of yesterday, if that one was missed.
+        if local(last).date() >= (today - timedelta(days=is_late)).date():
+            return
+        if is_late and (last == 0 or is_night(now)):  # A new Raven has missed none.
             return
         if now - self._app.now.owner_at < QUIET:
             return
@@ -55,7 +59,7 @@ class Digest:
             self._bot_chat.put(DIGEST, paragraphs(title("Today"), text), sound=not is_night(now))
         else:
             self._bot_chat.empty(DIGEST)
-        self._app.change(digest_at=now)
+        self._app.change(digest_at=int(today.timestamp()) - 1 if is_late else now)  # So today's still comes.
         self._log.event(E.DIGEST_TOLD, new_memories=len(new), empty=not text)
 
     def _remembered(self, chats: list[int]) -> RichText:

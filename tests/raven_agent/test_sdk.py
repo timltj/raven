@@ -1,5 +1,6 @@
 """What Raven sets in the real SDK, and what it tells Claude. `test_agent_in_docker.py` has the same with its engine."""
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -68,9 +69,31 @@ def test_a_side_session_has_our_tools_and_no_other_one(tmp_path: Path) -> None:
     assert (nothing.tools, nothing.mcp_servers, nothing.allowed_tools) == ([], {}, [])
 
 
+def test_a_side_session_goes_on_after_a_tool_until_it_is_over(tmp_path: Path) -> None:
+    """`test_side_sessions_in_docker.py` shows that the engine obeys."""
+    sdk = RealSdk(AgentSettings("plan", "", "", ""), tmp_path, Path("/chats"), Attachments(tmp_path / "files"))
+    over: list[str] = []
+    hooks = sdk.side_options("RULES", Settings(), [], None, lambda: bool(over)).hooks or {}
+    [after_tool], given = hooks["PostToolUse"][0].hooks, Any
+    assert asyncio.run(after_tool(given, None, given)) == {"continue_": True}  # type: ignore[arg-type]
+    over.append("made up")
+    assert asyncio.run(after_tool(given, None, given)) == {"continue_": False}  # type: ignore[arg-type]
+
+
 def test_the_memory_is_the_one_of_the_sdk_in_the_folder_of_claude(tmp_path: Path) -> None:
     its = options(tmp_path)
     assert json.loads(str(its.settings))["autoMemoryDirectory"] == f"{tmp_path}/work/memory"
+
+
+def test_a_long_conversation_is_summed_up_long_before_the_size_of_the_sdk(tmp_path: Path) -> None:
+    """Else each answer after a quiet hour pays for up to 367,000 tokens again."""
+    assert json.loads(str(options(tmp_path).settings))["autoCompactWindow"] == 150_000
+
+
+def test_a_new_rule_or_site_reaches_a_conversation_that_goes_on(tmp_path: Path) -> None:
+    """Else the engine sends the text that the session began with, until `/clear`."""
+    prompt = options(tmp_path).system_prompt
+    assert isinstance(prompt, dict) and prompt.get("snapshot") is False
 
 
 def test_it_resumes_a_session_only_if_its_file_is_there(tmp_path: Path) -> None:
@@ -89,6 +112,7 @@ def test_the_engine_knows_the_kind_of_the_login_and_nothing_else(tmp_path: Path)
     assert key["ANTHROPIC_API_KEY"] == "placeholder" and "CLAUDE_CODE_OAUTH_TOKEN" not in key
     for env in (plan, key):
         assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+        assert env["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "1h"  # As `CacheBreakpoint` in `side_sessions/session.py`.
 
 
 def test_the_conversation_and_a_side_session_go_out_over_the_proxy(tmp_path: Path) -> None:

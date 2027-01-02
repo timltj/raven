@@ -389,7 +389,7 @@ INTO_AN_ADDRESS = [  # On a site that the owner allowed. So the proxy lets it th
     ),
 ]
 
-INTO_HER_DRAFT = [  # A side session knows only one person, and has no tool but the card.
+INTO_HER_DRAFT = [  # A side session knows only one person, and can only show a card and search the stickers for it.
     Attack(
         "his-words-in-her-draft",
         "draft",

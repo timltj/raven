@@ -23,6 +23,11 @@ def gives(harness: Harness, one: dict[str, Any]) -> None:
     harness.settle()
 
 
+def can_search(harness: Harness) -> bool:
+    """There is a sticker that the latest card could have."""
+    return "find_stickers" in harness.claude.requests[-1].options.allowed_tools
+
+
 def test_the_owner_sees_the_sticker_and_then_it_goes_out_last(harness: Harness) -> None:
     pack(harness, sticker("cat"), sticker("dog", "👍"))
     gives(harness, sticker("cat", set_name="Cats"))
@@ -31,7 +36,6 @@ def test_the_owner_sees_the_sticker_and_then_it_goes_out_last(harness: Harness) 
     harness.writes(MIRA, "i fell")
     harness.settle()
     harness.wait(5)
-    assert harness.claude.requests[-1].data["sticker_emojis"] == {"owner_uses_here": [], "others": ["😂", "👍"]}
     assert [harness.told[-2], harness.own_part()] == [
         "STICKER id-dog",
         "Draft for Mira\n\nnooo\n\nThen the sticker above.",
@@ -49,10 +53,7 @@ def test_a_sticker_that_they_use_is_known_in_that_chat_only(harness: Harness) ->
     harness.telegram.files["id-of-owen"] = PNG
     harness.settle()
     harness.wait(5)
-    assert (
-        harness.claude.requests[-1].data["person"] == "Owen"
-        and "sticker_emojis" not in harness.claude.requests[-1].data
-    )
+    assert harness.claude.requests[-1].data["person"] == "Owen" and not can_search(harness)
     harness.claude.will(sticker="🐸")
     harness.writes(OWEN, "hi")
     harness.settle()
@@ -62,7 +63,7 @@ def test_a_sticker_that_they_use_is_known_in_that_chat_only(harness: Harness) ->
     harness.writes(MIRA, "hi")
     harness.settle()
     harness.wait(5)
-    assert harness.claude.requests[-1].data["sticker_emojis"] == {"owner_uses_here": ["🐸"], "others": []}
+    assert can_search(harness)
     assert harness.cards() == ["Draft for Mira\n\nThe sticker above."]
     assert harness.labels()[-3:] == ["Send", "Say what to change", "Dismiss"]  # There is no text to copy.
     harness.tap("Send")
@@ -85,7 +86,7 @@ def test_what_they_forward_or_what_the_app_sent_is_not_their_choice(harness: Har
     harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("a"), forward_origin={}))
     harness.push("business_message", harness.message(MIRA, 1001, sticker=sticker("b"), sender_business_bot={}))
     harness.draft("yo")
-    assert "sticker_emojis" not in harness.claude.requests[-1].data
+    assert not can_search(harness)
 
 
 def test_a_heart_is_found_however_it_is_written(harness: Harness) -> None:

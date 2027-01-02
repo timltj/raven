@@ -64,8 +64,9 @@ class Replies:
     # --- what happened: call it before the messages change on the disk, so that a stop in between loses nothing ---
 
     def person_wrote(self, chat: int, at: int) -> None:
+        """`at` is Telegram's time. The clock here can be behind it, after the computer slept."""
         self._from_start.discard(chat)
-        self._make_due(chat, at + self._wait)
+        self._make_due(chat, min(at, int(self._clock())) + self._wait)
 
     def owner_wrote(self, chat: int, text: str) -> None:
         """They dealt with the chat themselves."""

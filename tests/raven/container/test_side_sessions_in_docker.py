@@ -39,6 +39,19 @@ from raven_interface.attachments import FileGiven
 print(AgentClient().give_file(9, 1, FileGiven(about={}), base64.b64decode(sys.stdin.read())).why)
 AgentClient().forget_file(9, 1)
 """
+# There too: a card that the owner gets.
+ASKS = f"""
+from raven.agent.client import AgentClient
+from raven_interface.events import Card
+from raven_interface.work import Answer, CardFor, new_id
+client = AgentClient()
+work = CardFor(id=new_id(), chat={NOOR}, name="Noor")
+def hear(event):
+    if isinstance(event, Card):
+        client.answer(work.id, Answer(event=event.id, said="made up", is_done=True))
+print(client.do(work, hear).why)
+client.forget(work.id)
+"""
 
 
 def test_a_video_is_open_when_it_arrives_and_claude_sees_its_pictures(stack: Stack) -> None:
@@ -88,3 +101,20 @@ def test_a_side_session_has_the_tool_for_its_card_and_leaves_nothing(stack: Stac
     assert had["knows"] == ["MARK-FACTS", "MARK-VOICE", "WORD-NOOR"] and not had["has_a_secret"]
     assert stack.shell("grep -rls WORD-NOOR /raven /tmp /home /app").stdout == ""
     assert stack.shell("test -e /raven/work/bad").returncode != 0
+
+
+def test_a_draft_has_no_step_after_its_card_and_has_no_more_cache_breakpoints_than_the_api_takes(stack: Stack) -> None:
+    """It refuses a fifth breakpoint, and one for an hour after one for five minutes. Only the one on the messages is ours, so a new
+    engine can break this."""
+
+    def asked() -> list[list[str]]:
+        lines = docker("logs", f"{stack.name}-api").stdout.splitlines()
+        return [its["kept_for"] for its in map(json.loads, lines) if "kept_for" in its]
+
+    stack.bot(("writes", NOOR, "Noor", f"hi {to_try('Bash', {'command': 'ls'})}"), ("waits", 1))
+    before = len(asked())
+    done = docker("exec", stack.name, "python", "-c", ASKS)
+    assert done.stdout == "None\n", done.stderr[-3000:]
+    assert len(asked()) == before + 2  # The try, and the card.
+    for kept_for in asked():
+        assert len(kept_for) <= 4 and {*kept_for} == {"1h"}

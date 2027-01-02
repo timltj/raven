@@ -98,7 +98,7 @@ def _questions(chosen: Chosen) -> RichText:
         "decide something, I ask you.",
         "Need some code? I can write it and try it out.",
         "I remember what we talked about, so you can keep asking, also days later. To start fresh, send /clear: it empties "
-        f"this chat too. In each chat I can see the last {chosen.messages_kept} messages.",
+        f"this chat too. In each chat I can see at most the last {chosen.messages_kept} messages.",
     )
 
 
@@ -153,7 +153,7 @@ def _alerts(chosen: Chosen) -> RichText:
             None
             if digest is None
             else f"At {digest}:00 I send you a short list of who's still waiting. If we're in the middle of something, I "
-            "hold it back until you've been quiet for 10 minutes.",
+            "hold it back until you've been quiet for 10 minutes. If I miss it, it comes after the night.",
         ),
         f"Between {night.begins}:00 and {night.ends}:00 I only make a sound if something is urgent, or if you've just "
         "asked me something."

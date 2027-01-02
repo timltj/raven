@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from time import monotonic, sleep
 from typing import Any
 
 from raven.telegram.api import FileTooLargeError, Refusal, TelegramRejectedError
@@ -10,6 +11,7 @@ Json = dict[str, Any]
 OWNER = 1001
 DAY = 24 * 3600
 LIVE = 30  # Seconds that Telegram shows the preview of `sendMessageDraft`.
+SECONDS = 10  # In real time, for a call that is held. A test that needs more has gone wrong.
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,8 @@ class FakeTelegram:
         self.queue: list[Json] = []
         self.calls: list[tuple[str, Json]] = []
         self.waits: list[int] = []  # How long the app was ready to wait for updates, each time.
+        self.holds = False  # Then a call for updates ends only when one comes.
+        self._asked_from = -1  # The number in the last one.
         self.bot_chat: dict[int, Json] = {}  # What the owner sees now of the bot.
         self.typed: dict[int, str] = {}  # What the owner typed to the bot and still sees.
         self.sounds: list[str] = []  # The messages to the owner that made a sound. An edit never makes one.
@@ -82,12 +86,24 @@ class FakeTelegram:
         if method in self.fail:
             raise self.fail[method]
         if method == "getUpdates":
-            self.waits.append(params["timeout"])
-            self.queue = [update for update in self.queue if update["update_id"] >= params["offset"]]
-            return self.queue[:100]
+            return self._updates(params["offset"], params["timeout"])
         self.calls.append((method, params))
         handler = getattr(self, f"_{method}", None)
         return handler(params) if handler else True
+
+    def _updates(self, number: int, seconds: int) -> list[Json]:
+        """Telegram waits longer than it was asked to, if that is less than 3 seconds and the number is the one of the call
+        before."""
+        self.waits.append(seconds)
+        is_held, self._asked_from = self.holds and (seconds >= 3 or number == self._asked_from), number
+        ends = monotonic() + SECONDS
+        while True:
+            while self.queue and self.queue[0]["update_id"] < number:  # Only at the front: a test adds at the end.
+                self.queue.pop(0)
+            if self.queue or not is_held or not self.holds:
+                return self.queue[:100]
+            assert monotonic() < ends, "the app waits for Telegram, and does nothing else"
+            sleep(0.001)
 
     def download(self, file: str, most: int, seconds: float) -> bytes:
         self.downloads.append(file)

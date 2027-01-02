@@ -1,6 +1,5 @@
 """Somebody writes, and a side session of the agent prepares the card. The bot and the agent are both real."""
 
-import json
 from typing import Any
 
 import httpx2
@@ -15,11 +14,6 @@ from tests.raven.sample_files import photo
 
 Json = dict[str, Any]
 PEOPLE = {MIRA: "Mira", OWEN: "Owen", 3001: "Ines", 3002: "Ravi", 3003: "Noor"}
-
-
-def data(side: Side) -> Json:
-    found: Json = json.loads(side.content[0]["text"])
-    return found
 
 
 def writes(harness: Harness, *people: int, text: str = "hi") -> None:
@@ -66,7 +60,7 @@ def test_it_knows_only_its_own_person(harness: Harness) -> None:
     harness.start()
     harness.draft("yes")
     everything_of_it = f"{sides(harness)[-1]}"
-    assert data(sides(harness)[-1])["person"] == "Mira"
+    assert sides(harness)[-1].data["person"] == "Mira"
     assert "OWENS" not in everything_of_it and str(OWEN) not in everything_of_it
     assert "VOICE-RULES" in everything_of_it and "ME-FACT" in everything_of_it
 
@@ -89,6 +83,14 @@ def test_a_question_a_serious_draft_and_no_reply_look_as_before(harness: Harness
     assert harness.cards("Ines") == []
 
 
+def test_a_card_that_the_owner_gets_ends_the_session_and_a_refused_one_does_not(harness: Harness) -> None:
+    """Else Claude reads the whole prompt once more, only to say "ok", and the owner waits for that."""
+    harness.agent.sdk.side_will(drafts(""), drafts("hi"), drafts("one more"), "ok")
+    writes(harness)
+    harness.wait(5)
+    assert harness.cards() == ["Draft for Mira\n\nhi"] and len(sides(harness)[0].heard) == 2
+
+
 # --- attachments ---
 
 
@@ -98,8 +100,8 @@ def test_it_sees_a_photo_and_the_card_says_what_it_did_not_see(harness: Harness)
     harness.settle()
     harness.wait(5)
     side = sides(harness)[0]
-    assert [each["type"] for each in side.content] == ["text", "text", "image"]
-    about = {each["number"]: each for each in data(side)["attachments"]}
+    assert [each["type"] for each in side.content] == ["text", "text", "text", "text", "image"]
+    about = {each["number"]: each for each in side.data["attachments"]}
     assert about.keys() == {lake, zoo} and "problem" in about[zoo]
     assert "I couldn't open the file: I don't know this kind of file" in harness.cards()[0]
 
@@ -109,7 +111,7 @@ def test_it_gets_the_latest_five_and_no_sound(harness: Harness) -> None:
         harness.sends_file(MIRA, photo(f"P{number}"))
     harness.settle()
     harness.wait(5)
-    assert len(data(sides(harness)[0])["attachments"]) == MOST_AT_ONCE
+    assert len(sides(harness)[0].data["attachments"]) == MOST_AT_ONCE
     assert "Not seen: 1." in harness.cards()[0]
 
 

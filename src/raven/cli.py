@@ -17,7 +17,7 @@ from raven.chats.owner_profile import NoTextsError, read_me
 from raven.core import events as E
 from raven.core.schema_version import WrongVersionError, check_data, mark_data
 from raven.settings import Settings, WrongSettingsError, old_lines, read_settings
-from raven.telegram.api import TelegramClient, TelegramError, TelegramRejectedError
+from raven.telegram.api import TelegramClient, TelegramError, TelegramRejectedError, TelegramUnknownError
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / ".env"
@@ -60,6 +60,11 @@ def quiet_libraries() -> None:
         logging.getLogger(library).setLevel(logging.WARNING)
 
 
+def _clock_gap() -> float:
+    """It grows by the time that the host slept, once the clock of the container is right again."""
+    return time.time() - time.monotonic()
+
+
 def run(settings: Settings, data: Path) -> None:
     bot = Bot(
         settings=settings,
@@ -73,6 +78,8 @@ def run(settings: Settings, data: Path) -> None:
         mlflow=MlflowExporter() if settings.traces else None,
     )
     failing = None  # The event of the last step, so that one long failure is one line.
+    failures = 0  # In a row.
+    gap = _clock_gap()
     try:
         while True:
             # If this isn't reached again in time, Python prints the places in the code, without any value, and ends the
@@ -80,13 +87,17 @@ def run(settings: Settings, data: Path) -> None:
             faulthandler.dump_traceback_later(HANGS_AFTER, exit=True)
             try:
                 bot.step()
+                before, gap = gap, _clock_gap()
                 if failing is E.TELEGRAM_FAILS:
-                    bot.log.event(E.TELEGRAM_WORKS)
-                failing = None
+                    bot.log.event(E.TELEGRAM_WORKS, slept=round(gap - before))
+                failing, failures = None, 0
             except (TelegramError, OSError) as error:
                 if isinstance(error, TelegramRejectedError) and error.code in (401, 404):
                     bot.log.event(E.BOT_TOKEN_REFUSED)
                     raise CommandError("Telegram does not accept the bot token. Store it again.") from None
+                failures += 1
+                if failures == 1 and isinstance(error, TelegramUnknownError):
+                    continue  # As after a sleep of the host: the connection was dead, and a new one works at once.
                 event = E.TELEGRAM_FAILS if isinstance(error, TelegramError) else E.WRITE_FAILED
                 if event is not failing:
                     bot.log.event(event, error=error)
