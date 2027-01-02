@@ -9,13 +9,11 @@ from typing import Any
 import pytest
 
 from raven_agent.jobs import Job, StoredJob
-from raven_agent.preferences import Preferences
 from raven_agent.side_sessions.learn import learn
 from raven_agent.side_sessions.session import SideSessions
-from raven_agent.skills import Skills
 from raven_agent.storage.memory import MemoryFolder
 from raven_interface.events import End, Reason
-from raven_interface.work import Known, Learn, Person, new_id
+from raven_interface.work import Known, Learn, Person, Settings, new_id
 from tests.raven.fake_sdk import COST, Ends, FakeSdk
 
 MIRA, OWEN, PRIYA = 2001, 2002, 2003
@@ -36,8 +34,7 @@ class There:
         people += [Person(chat=OWEN, name="Owen", files={"MEMORY.md": "HUSH"})]
         self.memory.take(Known(voice="V", facts="F", people=people))
         self.writes({number: f"text {number}" for number in range(1, 13)})
-        chosen = Preferences(folder / "settings.json", self.sdk.models, Skills(folder / "work"))
-        self.side = SideSessions(self.sdk, chosen)
+        self.side = SideSessions(self.sdk, Settings)
         self.before = self.files()
 
     def writes(self, texts: dict[int, str], chat: int = MIRA) -> None:

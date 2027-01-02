@@ -22,7 +22,7 @@ from raven.settings import Settings, WrongSettingsError, read_settings
 from raven_import import steps
 from raven_import.errors import RefusedError
 from raven_import.look import Screen, look
-from raven_import.reading import DirectSdk
+from raven_import.reading import without_proxy
 
 STEPS: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {
     "list": (steps.make_list, ("export", "password", "host", "settings")),
@@ -46,7 +46,7 @@ ASKED: dict[str, tuple[str, Callable[[str], object]]] = {
 }
 HIDDEN = {"export", "password"}  # Someone who types these doesn't see them.
 OURS: dict[str, Callable[[Any], object]] = {  # Each one gets the settings.
-    "sdk": DirectSdk,
+    "sdk": without_proxy,
     "say": lambda settings: say,  # For the steps that take long.
     "screen": lambda _: Screen(),
     "settings": lambda settings: settings,

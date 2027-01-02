@@ -20,17 +20,16 @@ from raven.core.clock import MINUTE
 from raven.core.storage import write_whole
 from raven.settings import Settings
 from raven_agent.jobs import Job, StoredJob
-from raven_agent.preferences import Preferences
-from raven_agent.sdk import RealSdk, Sdk
+from raven_agent.sdk import RealSideSdk, SideSdk
 from raven_agent.side_sessions.learn import learn
 from raven_agent.side_sessions.session import SideSessions
-from raven_agent.skills import Skills
 from raven_agent.storage.memory import MemoryFolder
 from raven_import.errors import RefusedError
 from raven_import.notes import Reading
 from raven_import.volume import Volume
 from raven_interface.events import End, Reason
 from raven_interface.work import INDEX, Known, Learn, new_id
+from raven_interface.work import Settings as Defaults  # Nobody has chosen anything yet.
 
 AT_ONCE = 3
 MOST_TRIES = 2  # For one chat. Each of them can ask Claude again after an answer that can't be used.
@@ -46,22 +45,15 @@ GOES_ON = "Claude works again."
 Say = Callable[[str], object]
 
 
-class DirectSdk(RealSdk):
-    """Only for side sessions. The import runs before there is an agent, so it asks Claude itself, with the login from
-    `.env`. No tool runs here, so nothing that a stranger wrote can use it."""
-
-    def __init__(self, settings: Settings) -> None:
-        self._login = (
-            {"ANTHROPIC_API_KEY": settings.claude_api_key}
-            if settings.claude_api_key
-            else {"CLAUDE_CODE_OAUTH_TOKEN": settings.claude_token}
-        )
-
-    def _environment(self) -> dict[str, str]:
-        return {**self._login, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+def without_proxy(settings: Settings) -> RealSideSdk:
+    """The import runs before there is an agent, so it asks Claude itself, with the login from `.env`. No tool runs here, so
+    nothing that a stranger wrote can use it."""
+    key = settings.claude_api_key
+    login = {"ANTHROPIC_API_KEY": key} if key else {"CLAUDE_CODE_OAUTH_TOKEN": settings.claude_token}
+    return RealSideSdk({**login, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
 
 
-def read_chats(volume: Volume, me: Path, sdk: Sdk, chosen: list[int], say: Say) -> None:
+def read_chats(volume: Volume, me: Path, sdk: SideSdk, chosen: list[int], say: Say) -> None:
     """Read these chats, and wait as long as that takes. It says how it goes on."""
     OwnerProfile(volume.data, me, volume.log)  # Copies the voice and the facts, or says what is wrong with them.
     for chat, each in volume.notes.now.chats.items():  # What a stop left half done.
@@ -78,7 +70,7 @@ async def _read_all(reader: FirstMemories, chosen: list[int]) -> None:
 
 
 class FirstMemories:
-    def __init__(self, volume: Volume, sdk: Sdk, folder: Path, say: Say) -> None:
+    def __init__(self, volume: Volume, sdk: SideSdk, folder: Path, say: Say) -> None:
         self._volume = volume
         self._say = say
         self._is_waiting = False
@@ -87,7 +79,7 @@ class FirstMemories:
         self._chats = folder / FOLDER
         self._memory = MemoryFolder(folder)
         self._memory.take(Known(voice="", facts="", people=[]))
-        self._side = SideSessions(sdk, Preferences(folder / "settings.json", sdk.models, Skills(folder)))
+        self._side = SideSessions(sdk, Defaults)
 
     async def read(self, chat: int) -> None:
         async with self._room:

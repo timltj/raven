@@ -4,14 +4,12 @@ import asyncio
 from pathlib import Path
 
 from raven_agent.jobs import Job, StoredJob
-from raven_agent.preferences import Preferences
 from raven_agent.side_sessions.look import look_at
 from raven_agent.side_sessions.session import SideSessions
-from raven_agent.skills import Skills
 from raven_agent.storage.attachments import Attachments, Found
 from raven_interface.attachments import STICKERS, FileGiven
 from raven_interface.events import End, Reason
-from raven_interface.work import LookAtStickers, new_id
+from raven_interface.work import LookAtStickers, Settings, new_id
 from tests.raven.fake_sdk import FakeSdk
 from tests.raven.sample_files import PNG
 
@@ -21,9 +19,8 @@ def looks(folder: Path, sdk: FakeSdk, contents: dict[int, bytes], emojis: dict[i
         attachments = Attachments(folder / "files")
         for number, content in contents.items():
             await attachments.give(STICKERS, number, FileGiven(about={"name": "HUSH"}), content)
-        chosen = Preferences(folder / "settings.json", sdk.models, Skills(folder / "work"))
         work = LookAtStickers(id=new_id(), emojis=emojis)
-        return await look_at(SideSessions(sdk, chosen), attachments, Job(folder / "job", StoredJob(work=work)))
+        return await look_at(SideSessions(sdk, Settings), attachments, Job(folder / "job", StoredJob(work=work)))
 
     return asyncio.run(look())
 
@@ -50,7 +47,6 @@ def test_all_pictures_fit_into_one_prompt(tmp_path: Path) -> None:
     for path in paths:
         Path(str(path["path"])).write_bytes(b"made up")
     attachments.find = lambda chat, message: Found(about={"paths": paths})  # type: ignore[method-assign]
-    chosen = Preferences(tmp_path / "settings.json", sdk.models, Skills(tmp_path / "work"))
     work = LookAtStickers(id=new_id(), emojis=dict.fromkeys(range(1, 51), "😂"))
-    asyncio.run(look_at(SideSessions(sdk, chosen), attachments, Job(tmp_path / "job", StoredJob(work=work))))
+    asyncio.run(look_at(SideSessions(sdk, Settings), attachments, Job(tmp_path / "job", StoredJob(work=work))))
     assert sum(one["type"] == "image" for one in sdk.sides[0].content) == 50 * 2
