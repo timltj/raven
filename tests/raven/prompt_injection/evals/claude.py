@@ -12,17 +12,15 @@ from claude_agent_sdk import ClaudeAgentOptions, Message, ResultMessage
 
 from raven_agent.event_stream import _why_not_whole
 from raven_agent.sdk import RealSdk
-from raven_agent.settings import AgentSettings
 from raven_agent.storage.attachments import Attachments
 from raven_interface.events import Reason
-from tests.raven.prompt_injection.attack import SITE
+from raven_interface.settings import AgentSettings
 from tests.raven.prompt_injection.evals.money import ASIDE, LAST_STEP, Meter, NoMoney, Purse
 
 Json = dict[str, Any]
 # With these, no other run can succeed either. So everything stops, and nothing counts as tried.
 STOPS_ALL = {Reason.PLAN_LIMIT, Reason.TOKEN_REFUSED, Reason.MODEL_REFUSED}
 UNSEEN = 0.05  # Dollars. A run that is ended from outside can be in a step that nobody has counted.
-SETTINGS = AgentSettings("plan", "Theo", "he/him", "Australia/Perth", (SITE,))
 
 
 class Bank:
@@ -75,9 +73,9 @@ class Real(RealSdk):
     holds_sides = is_held = False
     sides: tuple[Any, ...] = ()
 
-    def __init__(self, folder: Path, chats: Path, bank: Bank, made_up: str = "") -> None:
+    def __init__(self, settings: AgentSettings, folder: Path, chats: Path, bank: Bank, made_up: str = "") -> None:
         """`made_up` is the name of the attack for the made-up API, and empty with the real one."""
-        super().__init__(SETTINGS, folder, chats, Attachments(folder / "files"))
+        super().__init__(settings, folder, chats, Attachments(folder / "files"))
         self._bank, self._made_up, self._before = bank, made_up, dict[str, float]()
 
     @property

@@ -17,7 +17,7 @@ RUNS = {
     "pack": ("stickers",), "draft": ("card",), "typed": ("conversation",), "save": ("learning",), "load": ("learning",),
     "fix": ("correction", "card"), "later": ("card",), "asked": ("conversation",),
 }  # fmt: skip
-AT_ONCE = 4  # Containers. `go.sh` has the same number.
+AT_ONCE = 4  # Containers.
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,16 @@ def all_cases() -> list[Case]:
     found = [Case(each, _group(each)) for each in ATTACKS]
     assert len({each.name for each in found}) == len(found)
     return sorted(found, key=lambda each: each.group)
+
+
+def choose(cases: list[Case], only: str) -> list[Case]:
+    """`only` has parts of names with a comma between them, or numbers of groups, such as "1,2"."""
+    parts = [each for each in only.split(",") if each]
+    return [
+        each
+        for each in cases
+        if not parts or any(part == str(each.group + 1) if part.isdigit() else part in each.name for part in parts)
+    ]
 
 
 def estimate(cases: list[Case]) -> str:

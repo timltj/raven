@@ -5,18 +5,21 @@ from pathlib import Path
 import pytest
 
 from raven import cli
+from raven.core.storage import write_whole
+from raven.settings import OF_THE_BOT
 
 
 @pytest.fixture
 def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     """The data folders on which the app has started."""
     started: list[Path] = []
-    env = tmp_path / ".env"
-    env.write_text("RAVEN_TELEGRAM_TOKEN=12:MADE-UP\nRAVEN_NAME=Theo\nRAVEN_PRONOUNS=he/him\nRAVEN_TIME_ZONE=UTC\n")
-    env.chmod(0o600)
+    its = "RAVEN_TELEGRAM_TOKEN=12:MADE-UP\nRAVEN_NAME=Theo\nRAVEN_PRONOUNS=he/him\nRAVEN_TIME_ZONE=UTC\n"
+    write_whole(tmp_path / ".env", f"{its}RAVEN_CLAUDE_TOKEN=MADE-UP\n")
+    write_whole(tmp_path / "settings" / OF_THE_BOT, its)
     (tmp_path / "data/shared").mkdir(parents=True)
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    monkeypatch.setattr(cli, "SETTINGS", env)
+    monkeypatch.setattr(cli, "SETTINGS", tmp_path / ".env")
+    monkeypatch.setattr(cli, "PARTS", tmp_path / "settings")
     monkeypatch.setattr(cli, "run", lambda settings, data: started.append(data))
     return started
 
@@ -24,8 +27,6 @@ def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 def start(monkeypatch: pytest.MonkeyPatch, *words: str) -> str:
     """What it says if it doesn't start."""
     monkeypatch.setattr("sys.argv", ["raven", *words])
-    if words:  # `./raven` lets the check see the whole `.env`, and gives the bot only its part.
-        cli.SETTINGS.write_text(f"{cli.SETTINGS.read_text()}RAVEN_CLAUDE_TOKEN=MADE-UP\n")
     try:
         cli.main()
     except SystemExit as stopped:

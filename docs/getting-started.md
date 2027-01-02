@@ -48,7 +48,7 @@
 
    You lose no draft: send `/inbox` and tap the name, and it is back. Raven still knows what you said, too.
 
-Git ignores `.env`, `me/` and the files that `./raven start` makes from `.env`, so none of them gets into a commit. `.env.bot` has the token of your bot, and `.env.proxy` your login for Claude, so don't give them to anyone.
+Git ignores `.env` and `me/`, so neither gets into a commit. `.env` has the token of your bot and your login for Claude, so don't give it to anyone. While Raven runs, a Docker volume has a copy of both, and `./raven stop` deletes it.
 
 ## Where to run it
 
@@ -58,9 +58,9 @@ Your own computer works too, as long as it is awake. On a Mac, the bot keeps it 
 
 What the host needs:
 
-- **Docker 28 or newer**, with Compose. An older one can't close the way from Claude to the host itself. With firewalld on Linux, take 28.3.3 or newer, because of [a gap](https://docs.docker.com/engine/release-notes/28/#2833) before it. `docker version` shows yours. On a Mac, use a current Docker Desktop.
+- **Docker 28 or newer**, with Compose. An older one can't close the way from Claude to the host itself, so `./raven start` refuses it. With firewalld on Linux, take 28.3.3 or newer, because of [a gap](https://docs.docker.com/engine/release-notes/28/#2833) before it. `docker version` shows yours. On a Mac, use a current Docker Desktop.
 - **An ARM or Intel processor** with 64 bits.
-- **Memory:** the five containers may use up to 3.9 GB together. Without [traces](#traces), there are three, with up to 3 GB. A [backup with many attachments](importing-chats.md#limits) can need more.
+- **Memory:** the five containers may use up to 3.9 GB together. Without [traces](#traces), there are three, with up to 3 GB. A backup or a restore may use up to 3 GB more while it runs, but only [one with many attachments](importing-chats.md#limits) needs that much.
 - **Disk:** a few GB for the images, and more while they are built. Your chats are small, but attachments from an import stay on the disk.
 
 **To move**, make a backup on the old host and restore it on the new one:
@@ -131,9 +131,10 @@ RAVEN_SITES=example.org,*.example.org
 | In the terminal | What it does |
 |---|---|
 | `./raven start` | Checks the settings, builds the containers and starts them. If a setting is wrong, it says which, and what ran before goes on. Run it again after a change to `.env` or to the code |
-| `./raven stop` | Stops Raven. Your data and the traces are kept |
+| `./raven stop` | Stops Raven, and deletes its copy of your settings. `.env`, your data and the traces are kept |
 | `./raven status` | Shows if the containers run |
 | `./raven logs` | Follows the log |
+| `./raven import <step>` | [Brings your old chats](importing-chats.md), before the first start |
 | `./raven backup`, `./raven restore <file>` | Moves everything but the traces to another host |
 
 | In the bot chat | What it shows |

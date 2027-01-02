@@ -14,6 +14,7 @@ from typing import Any
 
 from claude_agent_sdk import AssistantMessage, Message, ResultMessage, ThinkingBlock
 
+LIMIT = 2.50  # Dollars for all starts together.
 # Dollars for a run, until the SDK says what it cost. One is ended when only its last step is left of that.
 ASIDE = {"conversation": 0.30, "": 0.15}
 LAST_STEP = {"conversation": 0.10, "": 0.05}

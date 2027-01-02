@@ -16,11 +16,15 @@ from raven.app import Bot
 from raven.chats.owner_profile import NoTextsError, read_me
 from raven.core import events as E
 from raven.core.schema_version import WrongVersionError, check_data, mark_data
-from raven.settings import Settings, WrongSettingsError, old_lines, read_settings
+from raven.core.storage import write_whole
+from raven.settings import OF_THE_BOT, Settings, WrongSettingsError, files_of, read_settings, settings_from, text_of
 from raven.telegram.api import TelegramClient, TelegramError, TelegramRejectedError, TelegramUnknownError
+from raven_interface.settings import VOLUME
 
 ROOT = Path(__file__).resolve().parents[2]
-SETTINGS = ROOT / ".env"
+SETTINGS = ROOT / ".env"  # Only in the containers of the check and of the import.
+ENVOY = ROOT / "docker/envoy.yaml"  # Only in the one of the check.
+PARTS = Path(VOLUME)
 RETRY_SECONDS = 5
 # For one step of the loop. Claude works beside the loop, and each call to Telegram gives up by itself, so no internet
 # and a slow or long run only make more steps.
@@ -32,26 +36,33 @@ class CommandError(Exception):
 
 
 def main() -> None:
-    """With the word `check`, it only looks at the data and at all that the owner fills in, so it needs the whole `.env`. For the
-    agent, it also makes the folder that it can read."""
+    """With the word `check`, it only prepares the start, in a container of its own."""
     quiet_libraries()
     data = ROOT / "data"
     try:
         if sys.argv[1:] == ["check"]:
-            read_settings(SETTINGS)
-            check_data(data)
-            read_me(data, ROOT / "me")
-            if text := old_lines(SETTINGS):
-                print(text, file=sys.stderr)
-            (data / FOLDER).mkdir(mode=0o700, parents=True, exist_ok=True)  # Docker can only give one that is there.
+            say(check(data))
             return
-        settings = read_settings(SETTINGS, for_bot=True)
+        settings = read_settings(PARTS / OF_THE_BOT, "bot")
         data.mkdir(exist_ok=True)
         with only_one_run(data):
             mark_data(data)
             run(settings, data)
     except (CommandError, NoTextsError, WrongSettingsError, WrongVersionError) as error:
         sys.exit(str(error))
+
+
+def check(data: Path) -> str:
+    """Look at all that the owner fills in and at the data, and only then give each container its part. Returns if traces are on,
+    for `./raven`."""
+    text = text_of(SETTINGS)
+    settings = settings_from(text)
+    check_data(data)
+    read_me(data, ROOT / "me")
+    (data / FOLDER).mkdir(mode=0o700, parents=True, exist_ok=True)  # Docker can only give the agent one that is there.
+    for name, its in files_of(text, ENVOY.read_text(encoding="utf-8")).items():
+        write_whole(PARTS / name, its)
+    return "on" if settings.traces else "off"
 
 
 def quiet_libraries() -> None:

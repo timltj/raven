@@ -17,7 +17,6 @@ from claude_agent_sdk import SdkMcpTool, tool
 from raven_agent.jobs import Job
 from raven_agent.preferences import Preferences
 from raven_agent.prompt import CARDS, as_data, text_of
-from raven_agent.settings import AgentSettings
 from raven_agent.side_sessions.session import CacheBreakpoint, File, SideSessions
 from raven_agent.side_sessions.stickers import find_stickers, of_chat
 from raven_agent.skills import DRAFTING, STICKERS, as_text
@@ -26,6 +25,7 @@ from raven_agent.storage.disk import read_chat
 from raven_agent.storage.memory import MemoryFolder, without_notes
 from raven_agent.tools import ABOUT_CARD, NOBODY
 from raven_interface.events import Card, CardContent, End, FileNotSeen, Reason
+from raven_interface.settings import AgentSettings
 from raven_interface.work import FACTS, VOICE, Answer, CardFor
 
 Json = dict[str, Any]

@@ -10,12 +10,9 @@ import pytest
 from raven.core.clock import Night
 from raven.core.events import Severity
 from raven.settings import (
-    GONE,
-    OF_CLAUDE,
     SETTINGS,
     Settings,
     WrongSettingsError,
-    old_lines,
     read_settings,
     settings_from,
 )
@@ -72,33 +69,6 @@ def test_only_five_are_needed_and_the_others_have_a_default() -> None:
 
 def test_an_empty_setting_means_the_default() -> None:
     assert settings_from(lines(MESSAGES_KEPT="", DIGEST=" ", LOG="")) == settings_from(lines())
-
-
-def test_a_setting_of_an_earlier_version_stops_no_start_and_changes_nothing(tmp_path: Path) -> None:
-    text = lines() + "".join(f"{name}={SECRET}\n{name}=on\n" for name in GONE)
-    assert settings_from(text) == settings_from(lines()) and not GONE & {each.name for each in SETTINGS}
-    path = tmp_path / ".env"
-    path.write_text(text)
-    path.chmod(0o600)
-    assert all(name in old_lines(path) for name in GONE) and SECRET not in old_lines(path)
-    path.write_text(lines())
-    assert old_lines(path) == ""
-
-
-# --- the bot has only its own ---
-
-
-def test_the_bot_starts_without_the_login_of_claude_and_never_with_it(tmp_path: Path) -> None:
-    path = tmp_path / ".env.bot"
-    path.write_text("".join(each for each in lines().splitlines(True) if "CLAUDE" not in each))
-    path.chmod(0o600)
-    assert read_settings(path, for_bot=True).claude_token == ""
-    with pytest.raises(WrongSettingsError, match="RAVEN_CLAUDE_API_KEY is missing"):
-        read_settings(path)
-    for short in OF_CLAUDE:
-        path.write_text(f"{lines()}RAVEN_{short}={SECRET}\n" if short not in "CLAUDE_TOKEN" else lines())
-        with pytest.raises(WrongSettingsError, match="only the proxy may have it"):
-            read_settings(path, for_bot=True)
 
 
 # --- each setting ---
@@ -211,7 +181,7 @@ def test_sites_are_names_and_can_have_a_star_at_the_start(sites: str) -> None:
         *("example.org,", "example.org,Example.org"),
         # Each of these is another way to Claude, past what the proxy allows.
         *("API.Anthropic.com", "*.anthropic.com", "claude.ai", "platform.claude.com"),
-        *('example.org"', "$HOME.org"),  # `./raven` writes them into a file.
+        *('example.org"', "$HOME.org"),  # They go into the file of the proxy.
     ],
 )
 def test_what_is_no_name_of_a_site_or_belongs_to_anthropic_is_refused(site: str) -> None:
@@ -232,7 +202,7 @@ def test_two_swapped_tokens_are_both_refused() -> None:
 
 def test_a_token_in_the_wrong_line_is_refused_and_never_shown() -> None:
     for each in SETTINGS:
-        if each.short not in OF_CLAUDE:
+        if "CLAUDE" not in each.short:
             assert f"{each.name} must be" in refused(lines(**{each.short: SECRET}))
 
 

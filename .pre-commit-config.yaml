@@ -16,6 +16,6 @@ repos:
         require_serial: true
       - id: shellcheck
         name: shellcheck
-        entry: uv run --frozen shellcheck --severity warning
+        entry: uv run --frozen shellcheck
         language: system
         types: [shell]

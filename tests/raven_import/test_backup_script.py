@@ -44,10 +44,9 @@ match args:
         pass
     case ["volume", "rm", "raven-traces"]:
         (home / "traces").unlink()
-    case ["build", *_]:
+    case ["compose", *_, "build", "backup"]:
         pass
-    case ["run", *_]:
-        step = args[-1]
+    case ["compose", _, "raven", _, _, _, _, "run", "--rm", "-T", "--name", "raven-backup", *its_volumes, service, step]:
         for name, path in its.items():
             (home / f"{{path.name}} during {{step}}").write_text(state_of(name))
         if (home / f"{{step}} takes long").exists():
@@ -56,8 +55,10 @@ match args:
         if (home / f"{{step}} is cut off").exists():
             os.write(1, b"raven-backup 1 half of")
             sys.exit(0)
+        if (home / f"{{step}} is too large").exists():
+            sys.exit(137)
         for name, path in volumes.items():
-            if any(each.startswith(f"type=volume,src={{name}},dst=/app/{{path.name}}") for each in args):
+            if service == "restore" or f"{{name}}:/app/{{path.name}}:ro" in its_volumes:
                 path.mkdir(exist_ok=True)
         import raven.cli
         raven.cli.ROOT = home
@@ -136,7 +137,8 @@ class Host:
         """What `docker` was asked for. `inspect` only looks."""
         lines = (self.home / "calls").read_text().splitlines() if (self.home / "calls").exists() else []
         args = [json.loads(line)["args"] for line in lines]
-        return [each[0] if each[0] == "build" else f"{each[0]} {each[-1]}" for each in args if "inspect" not in each]
+        steps = {"build", "run", "pause", "unpause"}
+        return [f"{word} {each[-1]}" for each in args for word in each if word in steps]
 
     def files(self) -> dict[str, str]:
         """All that a backup has, by the name."""
@@ -198,16 +200,14 @@ def backup(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @BOTH
 def test_everything_comes_back_on_another_host(host: Host, empty: Host) -> None:
     before = host.files()
-    # `./raven start` makes this file again. It has the login of Claude, so it is in no backup.
-    (host.project / ".env.proxy").write_text("MADE-UP-TOKEN")
     (host.home / "traces").write_text("TRACE")
     code, said = host.backup()
     assert code == 0, said
-    [backup] = [each for each in host.backups() if each.name != ".env.proxy"]
+    [backup] = host.backups()
     assert backup.name in said and backup.stat().st_mode & 0o777 == 0o600
     # The agent falls asleep after the bot and wakes up before it, or it misses something that the bot already has from it.
     asleep, awake = ["pause raven", "pause raven-agent"], ["unpause raven-agent", "unpause raven"]
-    assert host.calls() == ["build", *asleep, "run save", *awake, "run open"]
+    assert host.calls() == ["build backup", *asleep, "run save", *awake, "run open"]
     assert host.bot_is("save") == "paused" and host.bot_is("open") == host.bot_is() == "running"
     assert host.files() == before and b"PRIVATE" not in backup.read_bytes()
 
@@ -216,10 +216,13 @@ def test_everything_comes_back_on_another_host(host: Host, empty: Host) -> None:
     assert code == 0, said
     assert "gone for good" not in said and "old one must stay off" in said and "./raven start" in said
     assert empty.files() == before and (empty.project / ".env").stat().st_mode & 0o777 == 0o600
-    assert empty.backups() == [] and empty.calls() == ["build", "run open", "run fill"]
+    assert empty.backups() == [] and empty.calls() == ["build backup", "run open", "run fill"]
 
     for each in (host, empty):  # The password is in no argument, no environment and no file, and the token in no call.
         assert "MADE-UP" not in (each.home / "calls").read_text()
+        assert (
+            "raven-settings" not in (each.home / "calls").read_text()
+        )  # Each start writes that volume again from `.env`.
         places = [path for top in (each.home, each.project) for path in top.rglob("*") if path.is_file()]
         assert [path for path in places if b"SESAME" in path.read_bytes()] == []
     assert "raven-traces" not in (host.home / "calls").read_text() and (host.home / "traces").exists()
@@ -229,6 +232,23 @@ def test_only_what_can_be_read_again_is_a_backup(host: Host) -> None:
     host.when("save", "is cut off")
     code, said = host.backup()
     assert code != 0 and "Your backup" not in said
+    assert host.bot_is("save") == "paused" and host.bot_is() == "running" and host.backups() == []
+
+
+@pytest.mark.parametrize("step", ["save", "open"])
+def test_a_backup_over_the_limit_on_memory_says_so(host: Host, step: str) -> None:
+    """Docker ends the program, which can say nothing itself."""
+    host.when(step, "is too large")
+    code, said = host.backup()
+    assert code != 0 and "importing-chats.md" in said and host.bot_is() == "running" and host.backups() == []
+
+
+@BOTH
+def test_a_file_that_cannot_be_read_makes_no_backup(host: Host) -> None:
+    """Else the owner would miss it only on the new host."""
+    (host.project / "me/voice.md").chmod(0)
+    code, said = host.backup()
+    assert code != 0 and "voice.md" in said and "there is no backup" in said and "Your backup" not in said
     assert host.bot_is("save") == "paused" and host.bot_is() == "running" and host.backups() == []
 
 

@@ -25,26 +25,17 @@ from raven.agent.traces.mlflow_exporter import EXPERIMENT
 
 ROOT = Path(__file__).parents[3]
 NAME, PORT = "raven-made-up", 5252
-# Other names, another port, and no file of the owner. All else stays as in `compose.yaml`.
+# Another port, and no file of the owner. All else stays as in `compose.yaml`, and the names come from the project.
 OTHERWISE = """
-name: {name}
 services:
   bot:
-    build: {{target: import}}
-    image: {name}:test  # The one of the import, because only that has the bot and the agent.
-    container_name: {name}
+    build: {{target: import}}  # Only this one has the bot and the agent.
     entrypoint: []
     volumes: !override ["{root}/tests:/made-up/tests:ro"]
     environment: {{PYTHONPATH: "/app/src:/made-up"}}
     tmpfs: !override ["/tmp:mode=1777", "/app/data:mode=1777"]
-  mlflow:
-    image: {name}-mlflow:test
-    container_name: {name}-mlflow
   trace-page:
-    container_name: {name}-trace-page
     ports: !override ["127.0.0.1:{port}:5000"]
-volumes:
-  traces: {{name: {name}-traces}}
 """
 
 
@@ -53,7 +44,7 @@ class MadeUp:
 
     def __init__(self, name: str = NAME, port: int = PORT) -> None:
         self.name, self.page = name, f"http://127.0.0.1:{port}"
-        self._otherwise = OTHERWISE.format(name=name, port=port, root=ROOT)
+        self._otherwise = OTHERWISE.format(port=port, root=ROOT)
 
     @contextmanager
     def _command(self, *arguments: str) -> Iterator[list[str]]:
@@ -74,7 +65,7 @@ class MadeUp:
         """With these images, or with new ones. They get names of its own, and only those go at the end."""
         if app and mlflow:
             for image, name in ((app, self.name), (mlflow, f"{self.name}-mlflow")):
-                subprocess.run(["docker", "tag", image, f"{name}:test"], check=True, capture_output=True, timeout=60)
+                subprocess.run(["docker", "tag", image, f"{name}:local"], check=True, capture_output=True, timeout=60)
         else:
             self.compose("build", "bot", "mlflow")
         self.compose("up", "--detach", "mlflow", "trace-page")
@@ -128,7 +119,7 @@ class MadeUp:
 
     def stop(self) -> None:
         self.compose("down", "--volumes")
-        own = [f"{self.name}:test", f"{self.name}-mlflow:test"]  # Not the one of the page, which others use too.
+        own = [f"{self.name}:local", f"{self.name}-mlflow:local"]  # Not the one of the page, which others use too.
         subprocess.run(["docker", "rmi", *own], check=False, capture_output=True, timeout=60)
 
 

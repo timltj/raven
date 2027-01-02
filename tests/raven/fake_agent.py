@@ -18,7 +18,6 @@ from raven_agent.conversation import Conversation
 from raven_agent.jobs import Jobs
 from raven_agent.preferences import Preferences
 from raven_agent.server import make_app
-from raven_agent.settings import AgentSettings
 from raven_agent.side_sessions.correct import correct
 from raven_agent.side_sessions.draft import Cards
 from raven_agent.side_sessions.learn import learn
@@ -28,6 +27,7 @@ from raven_agent.side_sessions.work import Handler, SideWork
 from raven_agent.skills import Skills
 from raven_agent.storage.attachments import Attachments
 from raven_agent.storage.memory import MemoryFolder
+from raven_interface.settings import AgentSettings
 from raven_interface.work import CardFor, Correct, Learn, LookAtStickers, Words, Work
 from tests.raven.fake_sdk import FakeSdk
 

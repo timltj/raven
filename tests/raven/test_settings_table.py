@@ -93,7 +93,6 @@ def test_git_takes_what_is_made_up_and_never_what_is_the_owners(tmp_path: Path) 
         ".env.bot",
         ".env.proxy",
         ".env.proxy.yaml",
-        ".env.proxy.new",
         ".env.local",
         ".env.sample.bak",
         "me/voice.md",

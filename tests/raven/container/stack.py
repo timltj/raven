@@ -22,27 +22,19 @@ RAVEN_NAME=Theo
 RAVEN_PRONOUNS=he/him
 RAVEN_TIME_ZONE=Australia/Perth
 """
-# Other names, made-up settings, and a Claude API of our own. All else stays as in `compose.yaml`.
+# Made-up settings, and a Claude API of our own. All else stays as in `compose.yaml`, and the names come from the project.
 OTHERWISE = """
-name: {name}
 services:
   bot:
-    image: {name}:test
-    container_name: {name}
     command: [sleep, infinity]
-    volumes: ["{for_the_bot}:/app/.env:ro", "{folder}/me:/app/me:ro", "{root}/tests:/made-up/tests:ro"]
+    volumes: ["{folder}/me:/app/me:ro", "{root}/tests:/made-up/tests:ro"]
     environment: {{PYTHONPATH: "/app/src:/made-up"}}
   agent:
-    image: {name}-agent:test
-    container_name: {name}-agent
     volumes: ["{certificates}/ca.pem:/ca.pem:ro"]
     environment: {{CLAUDE_CODE_MAX_RETRIES: "1", NODE_EXTRA_CA_CERTS: /ca.pem, CURL_CA_BUNDLE: /ca.pem}}
 {proxy}
 networks:
 {network}
-volumes:
-  data: {{name: {name}-data}}
-  agent: {{name: {name}-agent}}
 """
 
 # The engine as in the conversation, but without the safety check of the mode "auto": that comes from the real API with each
@@ -55,14 +47,14 @@ from uuid import uuid4
 from claude_agent_sdk import ClaudeSDKClient
 from raven_agent.storage.attachments import Attachments
 from raven_agent.sdk import RealSdk
-from raven_agent.settings import read_settings
+from raven_interface.settings import agent_settings
 from raven_interface.work import Settings
 
 async def main():
     folder = Path("/tmp/engine")
     (folder / "config").mkdir(parents=True, exist_ok=True)
     os.environ["CLAUDE_CONFIG_DIR"] = str(folder / "config")
-    sdk = RealSdk(read_settings(os.environ), folder, Path("/chats"), Attachments(folder / "files"))
+    sdk = RealSdk(agent_settings(), folder, Path("/chats"), Attachments(folder / "files"))
     options = sdk.options(str(uuid4()), Settings(), lambda: None)
     options = replace(options, permission_mode="bypassPermissions", verbatim_prompts=False)
     async with ClaudeSDKClient(options) as client:
@@ -94,24 +86,13 @@ class Stack:
     def __init__(self, folder: Path, network: str) -> None:
         self.name = f"raven-test-03-{uuid4().hex[:8]}"
         self.agent = f"{self.name}-agent"
-        its = BehindProxy(folder, self.name, network)
-        its.start(SETTINGS)
-        self._environment = its.environment
-        (folder / "me").mkdir()
-        for name in ("voice", "facts"):
-            (folder / f"me/{name}.md").write_text(f"<!-- MARK-NOTE -->\nMARK-{name.upper()}\n")
-        self._otherwise = folder / "otherwise.yaml"
-        files = {"folder": folder, "root": ROOT, "certificates": its.certificates, "for_the_bot": its.for_the_bot}
-        self._otherwise.write_text(OTHERWISE.format(name=self.name, proxy=its.services, network=its.network, **files))
-
-    def compose(self, *arguments: str) -> str:
-        files = ("-f", str(ROOT / "docker/compose.yaml"), "-f", str(self._otherwise))
-        done = docker("compose", "-p", self.name, *files, *arguments, environment=self._environment)
-        assert done.returncode == 0, done.stderr[-3000:]
-        return done.stdout
+        self._its = its = BehindProxy(folder, self.name, network)
+        self.compose = its.compose
+        files = {"folder": folder, "root": ROOT, "certificates": its.certificates}
+        (folder / "otherwise.yaml").write_text(OTHERWISE.format(proxy=its.services, network=its.network, **files))
 
     def start(self) -> None:
-        self.compose("run", "--rm", "--no-deps", "-T", "bot", "mkdir", "-p", "/app/data/history")  # As `raven check`.
+        self._its.check(SETTINGS)
         self.compose("up", "--detach", "api")
         self.compose("up", "--detach", "--force-recreate", "bot", "agent", "proxy")
         # The engine tries only once more here, so the proxy must know the address of the API already.

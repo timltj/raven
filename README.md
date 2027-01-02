@@ -31,7 +31,7 @@ Raven also searches the web, reads the files that people send, and finds sticker
 
 ## Quick start
 
-You need a Telegram bot, a Claude API key and a host with Docker. The [setup guide](docs/getting-started.md) has each step.
+You need a Telegram bot, a Claude API key and a host with Docker 28 or newer. The [setup guide](docs/getting-started.md) has each step.
 
 ```sh
 cp .env.sample .env && chmod 600 .env    # your tokens and settings
@@ -44,7 +44,7 @@ mkdir -p me && cp -n examples/*.md me/    # how you write, and facts about you: 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/art/architecture-dark.svg">
-  <img src="docs/art/architecture-light.svg" width="100%" alt="Architecture. Five Docker containers run on your host. The container raven is the bot: it has the Telegram token, stores the chats, shows the cards, and sends after your tap. It reaches the Telegram Bot API with long polling. raven-agent runs Claude through the Claude Agent SDK: one lasting conversation with all tools, and short side sessions that can only show a card and search the owner's stickers. It has no token and no internet, and talks only to the bot and to the proxy. raven-proxy is Envoy: it adds the Claude login, and lets through only messages to Claude and the sites on your allowlist. raven-mlflow keeps a trace of each run for 30 days, without internet. raven-trace-page is a second Envoy, which passes the page of MLflow on to your browser, only on this host. The volumes are raven-data, raven-agent and raven-traces.">
+  <img src="docs/art/architecture-light.svg" width="100%" alt="Architecture. Five Docker containers run on your host. The container raven is the bot: it has the Telegram token, stores the chats, shows the cards, and sends after your tap. It reaches the Telegram Bot API with long polling. raven-agent runs Claude through the Claude Agent SDK: one lasting conversation with all tools, and short side sessions that can only show a card and search the owner's stickers. It has no token and no internet, and talks only to the bot and to the proxy. raven-proxy is Envoy: it adds the Claude login, and lets through only messages to Claude and the sites on your allowlist. raven-mlflow keeps a trace of each run for 30 days, without internet. raven-trace-page is a second Envoy, which passes the page of MLflow on to your browser, only on this host. The volumes are raven-data, raven-agent and raven-traces. Of .env, each container gets only what it needs, and only the proxy gets the login.">
 </picture>
 </p>
 

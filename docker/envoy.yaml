@@ -1,9 +1,9 @@
 # The proxy: the only way out of the container of the agent. Port 8080 is Claude, and port 8081 is the web.
-# `./raven start` makes a copy of this file, with the two values that depend on the owner: how they pay, and their sites.
+# `raven check` makes a copy of this file, with the two values that depend on the owner: how they pay, and their sites.
 static_resources:
   secrets:
   - name: claude
-    generic_secret: {secret: {filename: /etc/raven/login}}  # Never in this file: Envoy prints a wrong one with all of its text.
+    generic_secret: {secret: {filename: /settings/proxy/login}}  # Never in this file: Envoy prints a wrong one with all of its text.
   listeners:
 
   # Only messages to Claude. The login is always the one of the owner, whatever the agent sends, so nothing goes to another
@@ -57,7 +57,7 @@ static_resources:
                 typed_config:
                   "@type": type.googleapis.com/envoy.extensions.http.injected_credentials.generic.v3.Generic
                   credential: {name: claude}
-                  header: authorization  # With an API key, `./raven start` writes x-api-key here.
+                  header: authorization  # With an API key, `raven check` writes x-api-key here.
           - &router
             name: envoy.filters.http.router
             typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
@@ -80,7 +80,7 @@ static_resources:
               log_format: {text_format_source: {inline_string: "site %ROUTE_NAME% %RESPONSE_CODE% %RESPONSE_FLAGS%\n"}}
           route_config:
             virtual_hosts:
-            # `./raven start` writes this line once for each site, with its name in the place of this one, which no site has.
+            # `raven check` writes this line once for each site, with its name in the place of this one, which no site has.
             - {name: "none.invalid", domains: ["none.invalid:443"], routes: [{name: "none.invalid", match: {connect_matcher: {}}, route: {cluster: sites, timeout: 0s, upgrade_configs: [{upgrade_type: CONNECT, connect_config: {}}]}}]}
             - name: refused
               domains: ["*"]

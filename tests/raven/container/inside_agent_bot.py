@@ -19,8 +19,9 @@ from typing import Any
 
 from raven.agent.client import AgentClient
 from raven.app import Bot
+from raven.cli import PARTS
 from raven.memory.learning import AgentLearning
-from raven.settings import read_settings
+from raven.settings import OF_THE_BOT, read_settings
 from raven.telegram.api import TelegramError
 from tests.raven import sample_files
 from tests.raven.fake_mlflow import FakeMlflow
@@ -40,7 +41,7 @@ class There:
         self.log: list[str] = []
         self.mlflow = FakeMlflow()
         self.bot = Bot(
-            settings=read_settings(Path("/app/.env"), for_bot=True),
+            settings=read_settings(PARTS / OF_THE_BOT, "bot"),
             telegram=self.telegram,
             data=Path("/app/data"),
             me=Path("/app/me"),

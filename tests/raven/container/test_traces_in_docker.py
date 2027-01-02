@@ -21,12 +21,10 @@ from tests.raven.container.trace_numbers import read, table
 
 PORT = 5353
 AGENT = """  agent:
-    image: {name}-agent:test
-    container_name: {name}-agent
     command: [sleep, infinity]
     volumes: !override []
   open:  # The same, but in an ordinary network.
-    image: {name}-agent:test
+    image: {name}-agent:local
     container_name: {name}-open
     command: [sleep, infinity]
     networks: [page]
@@ -58,16 +56,14 @@ FREE = "import sqlite3; print(sqlite3.connect('/traces/mlflow.db').execute('PRAG
 @pytest.fixture(scope="module")
 def made_up(build: Build) -> Iterator[MadeUp]:
     its = MadeUp(f"raven-test-{uuid4().hex[:8]}", PORT)
-    its._otherwise = its._otherwise.replace("volumes:\n  traces:", AGENT.format(name=its.name) + "volumes:\n  traces:")
-    for name in ("data", "agent"):
-        its._otherwise += f"  {name}: {{name: {its.name}-{name}}}\n"
+    its._otherwise += AGENT.format(name=its.name)
     try:
-        assert docker("tag", build("agent"), f"{its.name}-agent:test").returncode == 0
+        assert docker("tag", build("agent"), f"{its.name}-agent:local").returncode == 0
         its.start(build("import"), build("mlflow"))
         yield its
     finally:
         its.stop()
-        docker("rmi", f"{its.name}-agent:test")
+        docker("rmi", f"{its.name}-agent:local")
 
 
 def ask(method: str, path: str, body: Any = None, host: str = f"localhost:{PORT}") -> Any:
