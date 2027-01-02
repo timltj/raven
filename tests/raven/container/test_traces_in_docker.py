@@ -104,8 +104,10 @@ def test_the_whole_run_arrives_with_what_became_of_its_draft(made_up: MadeUp) ->
 def test_the_numbers_of_the_runs_come_without_a_word_or_a_code_of_a_chat(made_up: MadeUp) -> None:
     made_up.make_trace()
     runs = list(read(made_up.page))
-    assert any(each.given == 2000 and each.dollars > 0 and each.seconds > 0 for each in runs)  # As in the test above.
-    words = {each for each in table(runs).split() if not re.fullmatch(r"[\d.]+%?", each)}
+    assert {each.kind for each in runs} == {"reply", "conversation"}
+    assert all(each.dollars > 0 and each.seconds > 0 for each in runs)
+    assert {each.given for each in runs if each.kind == "reply"} == {2000}  # Each of the two that failed got 1000.
+    words = {each for each in table(runs).split() if not re.fullmatch(r"\d{1,3}(\.\d+)?%?", each)}  # A code is longer.
     assert words == {"kind", "runs", "dollars", "seconds", "cached", "reply", "conversation"}
 
 

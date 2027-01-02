@@ -84,7 +84,7 @@ uv run python -m tests.raven.container.trace_numbers
 uv run python -m tests.raven.container.trace_numbers 2026-12-24T18:30    # before and after this time
 ```
 
-This reads the traces of your own Raven, if it runs with them on. For each kind of run, it shows how many there were, the cost at list price and the seconds of the usual one, and how much of the input came from the cache. It prints no text and no code of a chat.
+This reads the traces of your own Raven, if it runs with them on. For each kind of run, it shows how many there were, the cost at list price and the seconds of the usual one, and how much of the input came from the cache. Runs that failed are left out, and a correction has no trace. A trace stays for 30 days, so compare before the old ones are gone. It prints no text and no code of a chat.
 
 ## Updates
 

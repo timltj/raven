@@ -4,7 +4,8 @@
     uv run python -m tests.raven.container.trace_numbers 2026-12-24T18:30   # before and after, in the time of this computer
 
 It reads the traces of the Raven that runs here, and changes nothing. They have the real text, so this takes only the kind of a
-run and its numbers out of them, and prints nothing else.
+run and its numbers out of them, and prints nothing else. Runs that failed are left out: many of them cost nothing, so an outage
+would look like a saving.
 """
 
 import json
@@ -16,7 +17,7 @@ from statistics import median
 from typing import Any
 from urllib.request import Request, urlopen
 
-from raven.agent.traces.mlflow_exporter import EXPERIMENT
+from raven.agent.traces.mlflow_exporter import EXPERIMENT, FAILED
 
 PAGE = "http://localhost:5151"
 
@@ -38,7 +39,9 @@ def read(page: str = PAGE) -> Iterator[Run]:
     while True:
         answer = _ask(f"{page}/api/3.0/mlflow/traces/search", asks)
         # MLflow gets the tags last. One without them is still on its way, or its send broke off.
-        yield from (_run(each) for each in answer.get("traces", []) if "kind" in each.get("tags", {}))
+        for trace in answer.get("traces", []):
+            if "kind" in (tags := trace.get("tags", {})) and FAILED not in tags:
+                yield _run(trace)
         if not (more := answer.get("next_page_token")):
             return
         asks["page_token"] = more
@@ -78,7 +81,7 @@ _HEAD = f"{'runs':>8}{'dollars':>9}{'seconds':>9}{'cached':>8}"
 
 
 def _usual(runs: list[Run]) -> str:
-    """The one in the middle, because a few long runs would move the average a lot."""
+    """Cost and time of the run in the middle, because a few long ones would move the average a lot. The share is of all."""
     if not runs:
         return f"{0:8}{'-':>9}{'-':>9}{'-':>8}"
     cached = sum(each.cached for each in runs) / (sum(each.given for each in runs) or 1)
@@ -92,8 +95,8 @@ def main() -> None:
         sys.exit(__doc__)
     try:
         print(table(list(read()), since))
-    except OSError:
-        sys.exit(f"There are no traces at {PAGE}. Does Raven run, with its traces on?")
+    except OSError as error:
+        sys.exit(f"{PAGE} gives no traces: {error}. Does Raven run, with them on?")
 
 
 if __name__ == "__main__":
