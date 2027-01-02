@@ -21,3 +21,21 @@ For a review. These are defaults: a good reason beats each of them. What a tool 
 - What the owner reads is short and sounds spoken, without a word that only a developer knows.
 - The README stays short, and details go into `docs/`.
 - The results of a test run stay out of the repository.
+
+## Git
+
+- **The name of a branch says what kind of change it is**, and then what it does, in a few lowercase words with hyphens: `fix/two-digests-in-one-day`. It has no name of a person, no date and no number.
+
+  | Prefix | For |
+  |---|---|
+  | `feature/` | Something new, or behavior that changes |
+  | `fix/` | A bug |
+  | `perf/` | The same behavior, faster or cheaper |
+  | `refactor/` | The same behavior, in cleaner code |
+  | `docs/` | Only documents |
+  | `test/` | Only tests |
+  | `chore/` | CI, tools, dependencies and settings |
+
+  Dependabot names its own branches. Choose the name before the pull request: a new one on GitHub closes it.
+- **The title of a commit and of a pull request is a plain sentence**, without a prefix: "Read a chat's files again only when they changed".
+- **A pull request is merged with squash**, so it is one commit on `main`.
