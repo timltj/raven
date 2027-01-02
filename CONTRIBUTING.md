@@ -77,6 +77,15 @@ For Databricks, [log in](https://docs.databricks.com/aws/en/dev-tools/cli/authen
 
 `mlflow-skinny` in `pyproject.toml` and the image of MLflow in `docker/Dockerfile` have the same version, and a test checks it. After an update, the tests with Docker on the pull request also show that nothing deleted is left in its files, and that Claude can't open its page.
 
+## See if a change made Raven cheaper or faster
+
+```sh
+uv run python -m tests.raven.container.trace_numbers
+uv run python -m tests.raven.container.trace_numbers 2026-12-24T18:30    # before and after this time
+```
+
+This reads the traces of your own Raven, if it runs with them on. For each kind of run, it shows how many there were, the cost at list price and the seconds of the usual one, and how much of the input came from the cache. Runs that failed are left out, and a correction has no trace. A trace stays for 30 days, so compare before the old ones are gone. It prints no text and no code of a chat.
+
 ## Updates
 
 [Dependabot](.github/dependabot.yml) opens a pull request each week for the libraries, the images and the GitHub actions, and `ci.yml` tests it. `main` takes a change only through a pull request with a green run. Every image is fixed by its digest, so a build today and one next month are the same. Three things are left to you, because they need a look at more than the tests: MLflow, the Agent SDK and Envoy.
