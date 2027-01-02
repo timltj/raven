@@ -5,30 +5,17 @@ import json
 import queue
 from collections.abc import Callable, Coroutine, Iterator
 from contextlib import suppress
-from datetime import datetime
-from functools import partial
 from pathlib import Path
 from threading import Thread
 from typing import Any, NoReturn
-from zoneinfo import ZoneInfo
 
 import httpx2
 
-from raven_agent.conversation import Conversation
-from raven_agent.jobs import Jobs
-from raven_agent.preferences import Preferences
-from raven_agent.server import make_app
-from raven_agent.side_sessions.correct import correct
-from raven_agent.side_sessions.draft import Cards
-from raven_agent.side_sessions.learn import learn
-from raven_agent.side_sessions.look import look_at
-from raven_agent.side_sessions.session import MOST_AT_ONCE, SideSessions
-from raven_agent.side_sessions.work import Handler, SideWork
-from raven_agent.skills import Skills
+from raven_agent.app import Agent
+from raven_agent.side_sessions.session import MOST_AT_ONCE
 from raven_agent.storage.attachments import Attachments
-from raven_agent.storage.memory import MemoryFolder
 from raven_interface.settings import AgentSettings
-from raven_interface.work import CardFor, Correct, Learn, LookAtStickers, Words, Work
+from raven_interface.work import Words
 from tests.raven.fake_sdk import FakeSdk
 
 # For these, Claude waits for the bot.
@@ -91,26 +78,12 @@ class FakeAgent(httpx2.BaseTransport):
 
     async def _start(self) -> None:
         self.sdk.go_on, self.sdk.sides_go_on = asyncio.Event(), asyncio.Event()
-        zone = ZoneInfo("Australia/Perth")
-        chosen = Preferences(self.folder / "settings.json", self.sdk.models, Skills(self.folder / "work"))
-        self.memory = memory = MemoryFolder(self.folder)
-        self.conversation = Conversation(self.folder / "conversation.json", self.sdk, chosen, zone, memory)
-        self.attachments = Attachments(self.folder / "files")
-        self.sdk.attachments = self.attachments
+        self.attachments = self.sdk.attachments = Attachments(self.folder / "files")
         settings = AgentSettings("plan", "Theo", "he/him", "Australia/Perth")
-        side, now = SideSessions(self.sdk, chosen), lambda: datetime.now(zone)
-        cards = Cards(side, settings, chosen, self.chats, memory, self.attachments, now)
-        handlers: dict[type[Work], Handler] = {
-            CardFor: cards,
-            Correct: partial(correct, side, memory, self.chats),
-            Learn: partial(learn, side, memory, self.chats),
-            LookAtStickers: partial(look_at, side, self.attachments),
-        }
-        self.side_work = SideWork(self.conversation.take, handlers)
-        self.jobs = Jobs(self.folder / "jobs", self.side_work.take)
-        self.app = make_app(self.jobs, self.conversation, self.side_work, chosen, memory, self.attachments)
-        self.runs = asyncio.create_task(self.conversation.run())
-        self._beside = asyncio.create_task(self.side_work.run())
+        its = Agent(self.folder, self.chats, self.sdk, settings, self.attachments)
+        self.memory, self.conversation, self.jobs, self.app = its.memory, its.conversation, its.jobs, its.server
+        self.runs = asyncio.create_task(its.conversation.run())
+        self._beside = asyncio.create_task(its.side_work.run())
 
     def crash(self) -> NoReturn:
         """In its loop: it does nothing more, not even what a cancelled task does at its end. The test calls `stop` then."""

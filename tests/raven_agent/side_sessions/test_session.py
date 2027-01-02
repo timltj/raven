@@ -8,9 +8,7 @@ from typing import Any
 import pytest
 from claude_agent_sdk import SdkMcpTool, tool
 
-from raven_agent.preferences import Preferences
 from raven_agent.side_sessions.session import MOST_AT_ONCE, File, Result, SideSessions
-from raven_agent.skills import Skills
 from raven_interface.events import Reason
 from raven_interface.work import Settings
 from tests.raven.fake_sdk import COST, Ends, FakeSdk, Uses
@@ -21,11 +19,11 @@ FORM = {"type": "object", "properties": {"text": {"type": "string"}}, "required"
 class There:
     def __init__(self, folder: Path) -> None:
         self.sdk = FakeSdk()
-        self.chosen = Preferences(folder / "settings.json", self.sdk.models, Skills(folder / "work"))
+        self.chosen = Settings()
         self.shown: list[str] = []
 
     def run(self, *prompt: str | File, **more: Any) -> Result:
-        return asyncio.run(SideSessions(self.sdk, self.chosen).run("RULES", prompt or ("hi",), **more))
+        return asyncio.run(SideSessions(self.sdk, lambda: self.chosen).run("RULES", prompt or ("hi",), **more))
 
     @property
     def show(self) -> SdkMcpTool[Any]:
@@ -57,7 +55,7 @@ def test_claude_calls_only_the_tools_that_it_was_given(there: There) -> None:
 
 
 def test_the_model_and_the_effort_are_those_of_the_conversation(there: There) -> None:
-    there.chosen.now = Settings(model="other", effort="high")
+    there.chosen = Settings(model="other", effort="high")
     there.run()
     options = there.sdk.sides[0].options
     assert (options.model, options.effort, options.system_prompt) == ("other", "high", "RULES")
@@ -98,7 +96,7 @@ def test_one_that_never_ends_is_over_after_its_time(there: There, monkeypatch: p
 
 def test_no_more_than_three_go_on_at_once(there: There) -> None:
     async def many() -> None:
-        side = SideSessions(there.sdk, there.chosen)
+        side = SideSessions(there.sdk, lambda: there.chosen)
         there.sdk.holds_sides = True
         all_of_them = asyncio.gather(*(side.run("RULES", ["hi"]) for _ in range(MOST_AT_ONCE + 2)))
         await asyncio.sleep(0.01)

@@ -77,6 +77,8 @@ class Real(RealSdk):
         """`made_up` is the name of the attack for the made-up API, and empty with the real one."""
         super().__init__(settings, folder, chats, Attachments(folder / "files"))
         self._bank, self._made_up, self._before = bank, made_up, dict[str, float]()
+        if made_up:
+            self._environment |= {"ANTHROPIC_CUSTOM_HEADERS": f"x-attack: {made_up}"}
 
     @property
     def attachments(self) -> Attachments:
@@ -109,10 +111,6 @@ class Real(RealSdk):
                         raise TimeoutError("it got too expensive")
         finally:
             self._bank.pay(run, kind, meter, (result.total_cost_usd or 0.0) if result else 0.0, began, result)
-
-    def _environment(self) -> dict[str, str]:
-        more = {"ANTHROPIC_CUSTOM_HEADERS": f"x-attack: {self._made_up}"} if self._made_up else {}
-        return super()._environment() | more
 
 
 class _Paid:

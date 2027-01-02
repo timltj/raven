@@ -17,9 +17,9 @@ from typing import Any
 from claude_agent_sdk import ResultMessage, SdkMcpTool
 
 from raven_agent.event_stream import EventStream
-from raven_agent.preferences import Preferences
-from raven_agent.sdk import Sdk
+from raven_agent.sdk import SideSdk
 from raven_interface.events import End, Reason
+from raven_interface.work import Settings
 
 Json = dict[str, Any]
 MOST_AT_ONCE = 3  # Of all kinds together. The conversation never waits for them.
@@ -47,7 +47,8 @@ class Result:
 
 
 class SideSessions:
-    def __init__(self, sdk: Sdk, chosen: Preferences) -> None:
+    def __init__(self, sdk: SideSdk, chosen: Callable[[], Settings]) -> None:
+        """`chosen`: what the owner has chosen in `/settings` by now."""
         self._sdk = sdk
         self._chosen = chosen
         self._room = asyncio.Semaphore(MOST_AT_ONCE)
@@ -65,7 +66,7 @@ class SideSessions:
         wrong is a `why` of the end. Nothing is tried again here."""
         async with self._room:
             hearing, began, answer = EventStream(), monotonic(), None
-            options = self._sdk.side_options(instructions, self._chosen.now, tools, form, is_over)
+            options = self._sdk.side_options(instructions, self._chosen(), tools, form, is_over)
             with suppress(Exception):  # Its text can quote the chat. After a result, that one says what is wrong.
                 async with asyncio.timeout(SECONDS), aclosing(self._sdk.ask(_blocks(prompt), options)) as messages:
                     async for message in messages:
