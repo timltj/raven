@@ -50,7 +50,7 @@ class State(Record):
     clearing: tuple[int, int] | None = None  # and these are still to delete: the first and the last one.
     last_error: LastError | None = None
     owner_at: int = 0  # When the owner last sent or tapped something in the bot chat.
-    digest_at: int = 0  # When the last digest was dealt with.
+    digest_at: int = 0  # When the last digest was dealt with. For a late one, the end of the day that it was for.
     trouble: str = ""  # Why no run of Claude can succeed, if the owner has the message about it.
     trouble_at: int = 0  # When they got that message.
     disconnected_told_at: int = 0  # When they last got the message that the bot is disconnected. 0 once it is over.

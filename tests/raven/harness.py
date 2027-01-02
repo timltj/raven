@@ -122,7 +122,11 @@ class Harness:
         return self._line
 
     def _run_beside(self, work: Callable[[], Any]) -> Future[Any]:
-        """In another thread. This waits until it is done, but not for an answer of the agent that is held."""
+        """In another thread. This waits until it is done, but not for an answer of the agent or Telegram that is held."""
+        if getattr(work, "args", ())[:1] == ("getUpdates",):
+            updates = run_in_thread(work)
+            until(lambda: updates.done() or self.telegram.holds)
+            return updates
         its = getattr(next(iter(getattr(work, "args", ())), None), "work", None)
         is_side = isinstance(its, CardFor | Learn | LookAtStickers)
         before = self.agent.calls.count(NEW_STREAM)

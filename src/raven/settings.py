@@ -193,7 +193,7 @@ SETTINGS = (
     Setting(
         "QUIET_SECONDS", "5", _number(1, 600), "How many seconds a person must be quiet before Claude writes a draft."
     ),
-    Setting("MESSAGES_KEPT", "200", _number(20, 1000), "How many of the latest messages of a chat are kept."),
+    Setting("MESSAGES_KEPT", "200", _number(20, 1000), "How many of the latest messages of a chat are kept at most."),
     Setting(
         "DIGEST",
         "21",

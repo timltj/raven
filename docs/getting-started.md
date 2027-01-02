@@ -211,7 +211,7 @@ No setting can turn off the tap, the gateway or the proxy.
 | `RAVEN_PRONOUNS` | needed | Your pronouns. Claude uses them when it writes about you. In the form she/her, he/him or they/them. |
 | `RAVEN_TIME_ZONE` | needed | Your time zone, by its name in https://en.wikipedia.org/wiki/List_of_tz_database_time_zones. The name of a time zone, such as Europe/Berlin. |
 | `RAVEN_QUIET_SECONDS` | `5` | How many seconds a person must be quiet before Claude writes a draft. A whole number from 1 to 600. |
-| `RAVEN_MESSAGES_KEPT` | `200` | How many of the latest messages of a chat are kept. A whole number from 20 to 1000. |
+| `RAVEN_MESSAGES_KEPT` | `200` | How many of the latest messages of a chat are kept at most. A whole number from 20 to 1000. |
 | `RAVEN_DIGEST` | `21` | The hour of the digest. It waits until you have sent and tapped nothing in the bot chat for 10 minutes. An hour from 0 to 23, or off. |
 | `RAVEN_NIGHT` | `0-8` | The hours in which only an urgent chat makes a sound. Two different hours from 0 to 23, such as 22-7, or off. |
 | `RAVEN_TRACES` | `on` | If you can look at what Claude got, did and thought in each run, on a page that only this computer can open. It has the real text of your chats. One of on, off. |

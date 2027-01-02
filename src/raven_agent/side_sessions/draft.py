@@ -1,12 +1,14 @@
 """A card that comes by itself: somebody wrote, and a side session prepares the owner's reply.
 
 What that person wrote is in its prompt, so it can be an attack. That is why the session gets nothing about anyone else, and
-why its one tool can only show a card, and only for this chat: our code says which chat it is, and Claude can't.
+why its tools can do only two things: show a card for this chat, and search the stickers that the card can have. Our code says
+which chat it is, and Claude can't.
 """
 
 import json
 from collections.abc import Callable, Iterator
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,14 +18,15 @@ from raven_agent.jobs import Job
 from raven_agent.preferences import Preferences
 from raven_agent.prompt import CARDS, as_data, text_of
 from raven_agent.settings import AgentSettings
-from raven_agent.side_sessions.session import File, SideSessions
+from raven_agent.side_sessions.session import CacheBreakpoint, File, SideSessions
+from raven_agent.side_sessions.stickers import find_stickers, of_chat
 from raven_agent.skills import DRAFTING, STICKERS, as_text
 from raven_agent.storage.attachments import Attachments
 from raven_agent.storage.disk import read_chat
 from raven_agent.storage.memory import MemoryFolder, without_notes
 from raven_agent.tools import ABOUT_CARD, NOBODY
 from raven_interface.events import Card, CardContent, End, FileNotSeen, Reason
-from raven_interface.work import FACTS, VOICE, CardFor
+from raven_interface.work import FACTS, VOICE, Answer, CardFor
 
 Json = dict[str, Any]
 MOST_BYTES = 18 << 20  # Of all attachments together. One request to Claude takes 32 MB, and they get longer on the way.
@@ -60,39 +63,49 @@ class Cards:
         work = job.work
         assert isinstance(work, CardFor)
         *messages, last = read_chat(self._chats, work.chat)
-        shown: list[str] = []
-        tools = [_card(job, work.chat, last["version"], shown)]
+        said: list[Answer | None] = []  # To each card.
+        tools = [_card(job, work.chat, last["version"], said)]
+        if stickers := of_chat(self._chats, work.chat):
+            tools.append(find_stickers(stickers, *self._skills(STICKERS)))
+        run = partial(
+            self._side_sessions.run,
+            self._instructions(),
+            tools=tools,
+            is_over=lambda: any(each is None or each.is_done for each in said),
+        )
         about, files, not_seen = self._files(work)
-        data = self._data(work, messages)
+        chat, data = _as_lines(messages), self._data(work)
         for each in not_seen:
             job.tell(each)
-        first = await self._side_sessions.run(self._instructions(), [as_data(data | about, indent=1), *files], tools)
-        if not files or shown or first.end.why not in (Reason.FAILED, Reason.DECLINED, Reason.PROXY_REFUSED):
+        first = await run([*chat, as_data(data | about, indent=1), *files])
+        if not files or said or first.end.why not in (Reason.FAILED, Reason.DECLINED, Reason.PROXY_REFUSED):
             return first.end
         # The attachments can be the reason, and a person must not be able to keep a card away with one.
         for number in {*work.files} - {each.message for each in not_seen}:
             job.tell(FileNotSeen(chat=work.chat, message=number, why="failed"))
         without = {"attachments": [{"number": each, "problem": NOT_LOOKED} for each in work.files]}
-        second = await self._side_sessions.run(self._instructions(), [as_data(data | without, indent=1)], tools)
+        second = await run([*chat, as_data(data | without, indent=1)])
         return second.end.model_copy(update={"cost": first.end.cost + second.end.cost})
 
     def _instructions(self) -> str:
         """Nothing from a chat may ever be in it. The voice and the facts are the owner's own."""
-        off = self._chosen.now.skills_off
         rules = RULES.format(name=self._settings.name, pronouns=self._settings.pronouns, cards=CARDS)
-        skills = (as_text(each) for each in (DRAFTING, STICKERS) if each not in off)
         voice, facts = (without_notes(self._memory.text(each))[0].strip() for each in (VOICE, FACTS))
-        return "\n\n".join([rules, *skills, f"# How the owner writes\n\n{voice}", f"# About the owner\n\n{facts}"])
+        return "\n\n".join(
+            [rules, *self._skills(DRAFTING), f"# How the owner writes\n\n{voice}", f"# About the owner\n\n{facts}"]
+        )
 
-    def _data(self, work: CardFor, messages: list[Json]) -> Json:
+    def _skills(self, *names: str) -> list[str]:
+        """The texts of those that are on."""
+        return [as_text(each) for each in names if each not in self._chosen.now.skills_off]
+
+    def _data(self, work: CardFor) -> Json:
+        """All that can be another one in the next draft of this chat."""
         its = {
             "now": f"{self._now():{WHEN}}",
             "person": work.name,
-            "messages": messages,
             "memory": self._memory.of(work.chat),
             "maybe_sent": work.maybe_sent,
-            "sticker_emojis": work.emojis,
-            "stickers": work.stickers,
         }
         return {name: value for name, value in its.items() if value}
 
@@ -126,18 +139,25 @@ class Cards:
         return {"attachments": about} if about else {}, blocks, not_seen
 
 
+def _as_lines(messages: list[Json]) -> list[str]:
+    """Each one is a text of its own, because the service finds what it has kept only by whole ones. It looks at the last 20, so
+    more new messages than that within an hour cost the whole chat once more."""
+    lines = [f"{as_data(each)}\n" for each in messages]
+    return [*lines[:-1], *map(CacheBreakpoint, lines[-1:])]
+
+
 def _parts(about: Json) -> Iterator[Json]:
     """Whatever has a path in it: one file, a moment of a video, or something in a zip."""
     for each in (about, *about.get("inside", [])):
         yield from (part for part in (each, *each.get("paths", [])) if "path" in part)
 
 
-def _card(job: Job, chat: int, version: str, shown: list[str]) -> SdkMcpTool[Any]:
+def _card(job: Job, chat: int, version: str, said: list[Answer | None]) -> SdkMcpTool[Any]:
     @tool("card", ABOUT_CARD, CardContent.model_json_schema())
     async def card(given: Json) -> Json:
         fields = CardContent.model_validate(given).model_dump()
         answer = await job.ask(lambda number: Card(id=number, chat=chat, version=version, **fields))
-        shown.append("a card")
+        said.append(answer)
         return {"content": [{"type": "text", "text": answer.said if answer else NOBODY}]}
 
     return card

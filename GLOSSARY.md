@@ -19,7 +19,7 @@ What the bot calls a person: the first name that they gave themselves in Telegra
 ## Knowledge
 
 **History**:
-The latest messages of a chat (200, if the settings say nothing else), as they are in Telegram now.
+The latest messages of a chat (up to 200, if the settings say nothing else), as they are in Telegram now.
 
 **Attachment**:
 Everything in a message that is no text: a photo, a sticker, a video, a voice message, a file. What Telegram or the import says about one is a `File` in the code, and `.env` says files.
@@ -99,7 +99,7 @@ The one message that leads a new owner from the pairing to their first draft, in
 The chats that wait for the owner, the urgent ones first.
 
 **Digest**:
-The one message in the evening with the chats that wait and the ones with something new in the memory. It comes once the owner has sent and tapped nothing in the bot chat for 10 minutes.
+The one message a day, in the evening, with the chats that wait and the ones with something new in the memory. It comes once the owner has sent and tapped nothing in the bot chat for 10 minutes. One that was missed comes after the night.
 
 ## The program
 

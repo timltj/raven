@@ -216,7 +216,10 @@ def test_work_of_the_version_before_goes_on_after_the_update(
     harness.agent.hold_sides()
     stores.begins(harness)
     path = harness.data / f"agent/{stores.file}.json"
-    assert json.loads(path.read_text()) == as_before(harness, stores)
+    now = json.loads(path.read_text())
+    if stores.file == "drafts":  # These two are gone since January 2027.
+        now["going"][str(MIRA)]["work"] |= {"emojis": {}, "stickers": ""}
+    assert now == as_before(harness, stores)
     path.write_text(json.dumps(as_before(harness, stores)))
     harness.start()
     harness.settle()

@@ -1,6 +1,7 @@
 """An update that comes twice changes nothing, and a stop at any moment loses nothing."""
 
 import copy
+from threading import Event, Timer
 from typing import Any
 
 import pytest
@@ -130,10 +131,89 @@ def test_a_damaged_file_is_set_aside_and_the_app_goes_on(harness: Harness, file:
     assert "HUSH" not in "\n".join(harness.log)
 
 
-def test_the_wait_for_telegram_is_never_longer_than_the_next_work(harness: Harness) -> None:
+def test_the_loop_goes_on_while_telegram_waits_for_an_update(harness: Harness) -> None:
+    """Else a draft begins late, and its card comes late. Telegram can even wait longer than it was asked to."""
     harness.settle()
-    assert harness.telegram.waits[-1] == 25
-    harness.writes(MIRA, "hi")
+    assert harness.telegram.waits[-1] == 10
+    harness.writes(MIRA, "how was ur day")
+    harness.settle()
+    harness.telegram.holds = True
+    harness.now += 5
+    while not harness.cards():
+        harness.bot.step()
+    harness.writes(MIRA, "hello?")
+    while len(harness.events("message_stored")) < 2:
+        harness.bot.step()
+
+
+def test_after_a_look_that_failed_the_loop_reads_all_before_it_goes_on(harness: Harness) -> None:
+    """A short wait without an answer says nothing then: messages can be left there, and a tap or the digest needs them."""
+    harness.settle()
+    harness.telegram.fail["getUpdates"] = TelegramUnknownError("x")
+    harness.settle()
+    del harness.telegram.fail["getUpdates"]
+    harness.telegram.waits.clear()
+    harness.settle()
+    assert harness.telegram.waits[:2] == [0, 10]
+
+
+def test_after_a_sleep_the_digest_waits_for_the_messages_of_the_night(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The connection that waited is dead, and doesn't say so for some seconds."""
+    harness.draft("yo")
+    harness.go("2026-12-26 21:00")
+    is_over, really_call = Event(), harness.telegram.call
+
+    def call(method: str, **params: Any) -> Any:
+        if method == "getUpdates" and not is_over.is_set():
+            is_over.wait()
+            raise TelegramUnknownError("x")
+        return really_call(method, **params)
+
+    harness.claude.hold()  # Something goes on, so the loop is quick.
+    harness.writes(OWEN, "hey")
+    harness.settle()
+    harness.wait(5)
+    monkeypatch.setattr(harness.telegram, "call", call)
+    harness.telegram.holds = True
     harness.bot.step()
+    harness.at("2026-12-28 09:00")
+    harness.owner_writes(MIRA, "answered on the phone")
+    Timer(1, is_over.set).start()
+    with pytest.raises(TelegramUnknownError):
+        harness.bot.step()
+    assert len(harness.events("digest_told")) == 1
+    harness.telegram.holds = False
+    harness.settle()
+    assert len(harness.events("digest_told")) == 2
+    assert not [text for text in harness.told if text.startswith("Today") and "Mira" in text]
+
+
+def test_an_answer_from_before_a_sleep_is_not_the_last_word(harness: Harness) -> None:
+    """It can come only after the sleep. A tap in it could be older than a message that makes its card old."""
+    harness.draft("yo")
+    message, data = harness.button("Say what to change")
+    harness.claude.hold()  # Something goes on, so the loop is quick.
+    harness.writes(OWEN, "hey")
+    harness.settle()
+    harness.wait(5)
+    harness.telegram.holds = True
     harness.bot.step()
-    assert harness.telegram.waits[-1] == 5
+    harness.now += 3600
+    harness.press(message, data)
+    harness.telegram.waits.clear()
+    while not harness.telegram.waits:
+        harness.bot.step()
+    assert harness.telegram.waits == [0]
+
+
+def test_a_clock_that_is_behind_delays_no_draft(harness: Harness) -> None:
+    """The one of a container stands still while the computer sleeps. Then Telegram's time is ahead of it."""
+    body = harness.message(MIRA, MIRA, text="how was ur day")
+    harness.push("business_message", {**body, "date": body["date"] + 500})
+    harness.settle()
+    harness.wait(4)
+    assert harness.cards() == []
+    harness.wait(1)
+    assert harness.cards()

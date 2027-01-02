@@ -237,6 +237,7 @@ start)
     if is_mac; then
         install_helper
         echo "Started. It starts again at login, until you run ./raven stop."
+        echo "Leave the lid open: with a closed one, your Mac sleeps, and messages wait for you, but only for 24 hours."
     else
         echo "Started. It starts again with Docker, until you run ./raven stop."
     fi

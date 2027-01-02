@@ -74,10 +74,11 @@ class Uses:
 
 
 def drafts(*parts: str | tuple[str, int], **fields: Any) -> Uses:
-    """A side session shows this card. A part is a text, or a text and the number of the message that it replies to."""
+    """A side session shows this card. A part is a text, or a text and the number of the message that it replies to. A field can
+    be a function, for what the session knows only then."""
     its = [(each, 0) if isinstance(each, str) else each for each in parts]
-    given = {"shows": "draft", "parts": [{"text": text, "reply_to": to} for text, to in its], **fields}
-    return Uses("card", lambda: given)
+    given = {"shows": "draft", "parts": [{"text": text, "reply_to": to} for text, to in its]}
+    return Uses("card", lambda: given | {name: its() if callable(its) else its for name, its in fields.items()})
 
 
 @dataclass
@@ -96,6 +97,12 @@ class Ends:
     fields: Json
 
 
+def data_of(prompt: list[Json]) -> Json:
+    """What the prompt of a side session says. For a card, that is a line for each message of the chat, and then the rest."""
+    found: list[Json] = [json.loads(each["text"]) for each in prompt if each.get("text", "").startswith("{")]
+    return {"messages": found[:-1]} | (found[-1] if found else {})
+
+
 @dataclass
 class Side:
     """One side session."""
@@ -107,9 +114,7 @@ class Side:
 
     @property
     def data(self) -> Json:
-        """What the JSON at the start of its prompt says about the chat."""
-        found: Json = json.loads(self.content[0]["text"])
-        return found
+        return data_of(self.content)
 
     @property
     def instructions(self) -> str:
@@ -173,6 +178,7 @@ class FakeSdk:
         self.holds_sides = False
         self.sides_go_on = asyncio.Event()
         self.sides_at_once = 0  # The most that there ever were.
+        self._is_over: dict[str | None, Callable[[], bool]] = {}  # By the id of the side session.
 
     def will(self, *results: Any) -> None:
         self.results += results
@@ -191,13 +197,19 @@ class FakeSdk:
     # --- what the side sessions call ---
 
     def side_options(
-        self, instructions: str, chosen: Settings, tools: Sequence[SdkMcpTool[Any]], form: Json | None
+        self,
+        instructions: str,
+        chosen: Settings,
+        tools: Sequence[SdkMcpTool[Any]],
+        form: Json | None,
+        is_over: Callable[[], bool] = lambda: False,
     ) -> ClaudeAgentOptions:
+        self._is_over[session := f"side {len(self.sides) + 1}"] = is_over
         return ClaudeAgentOptions(
             system_prompt=instructions,
             model=chosen.model,
             effort=chosen.effort,
-            session_id=f"side {len(self.sides) + 1}",
+            session_id=session,
             mcp_servers={SERVER: create_sdk_mcp_server(SERVER, tools=[*tools])},
             allowed_tools=[each.name for each in tools],
             output_format={"type": "json_schema", "schema": form} if form else None,
@@ -213,7 +225,7 @@ class FakeSdk:
         results: list[Any] = ["ok"]
         if self.side_results:
             results = self.side_results.pop(0)
-        elif options.allowed_tools == ["card"]:
+        elif "card" in options.allowed_tools:
             results = [self.answers_with(side) or drafts(f"draft {len(self.sides)}"), "ok"]
         elif options.output_format and "gone" in options.output_format["schema"]["properties"]:
             results = [self.learns_with(side) or {"memory": json.loads(side.text)["memory"], "gone": []}]
@@ -235,6 +247,8 @@ class FakeSdk:
                     yield AssistantMessage([ToolUseBlock(call, name, given)], MODEL, usage=USAGE)
                     side.heard.append(await _use(servers[SERVER]["instance"], result.tool, given))
                     yield UserMessage([ToolResultBlock(call, [{"type": "text", "text": side.heard[-1]}])])
+                    if self._is_over[options.session_id]():
+                        break
                 else:
                     yield AssistantMessage([TextBlock(result)], MODEL, usage=USAGE)
             yield ResultMessage(duration_ms=1, duration_api_ms=1, num_turns=2, session_id="made up", **its)

@@ -4,7 +4,9 @@ Start to read at `Bot.step`, which is one turn of the loop. `connect` makes all 
 another one, and says who answers each button, command and reply.
 """
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,7 +51,7 @@ from raven.pages.help import Chosen, Help
 from raven.pages.settings_page import SettingsPage
 from raven.pages.status import Status
 from raven.pages.welcome import Welcome
-from raven.polling import Polling
+from raven.polling import POLL_SECONDS, Polling
 from raven.settings import Settings
 from raven.stickers.descriptions import StickerDescriptions
 from raven.stickers.news import StickerNews
@@ -62,7 +64,6 @@ from raven.telegram.description import Description
 from raven.telegram.menu import Menu
 
 CORRECTIONS = 10  # At once. The agent does only a few side by side, and the others wait there.
-POLL_SECONDS = 25
 
 
 class Bot:
@@ -87,7 +88,6 @@ class Bot:
         self.parts = connect(settings, telegram, client, data, me, clock, write, say, run_beside, mlflow)
         self.log = self.parts.log
         self._clock = clock
-        self._has_more = False
         self._is_new = True  # Until the first step that has read all updates.
         self.log.event(E.APP_STARTED)
 
@@ -98,8 +98,7 @@ class Bot:
         parts.send.recover()
         parts.welcome.end_if_drafted()
         parts.description.set_up()
-        self._has_more = not parts.updates.read(self._poll_seconds())
-        if self._has_more or parts.app.now.owner is None:
+        if not parts.updates.read(self._can_wait()) or parts.app.now.owner is None:
             return
         if self._is_new:
             parts.replies.look_at_start()
@@ -120,14 +119,13 @@ class Bot:
         parts.conversation.show_preview()  # After all messages, because each one takes it away.
         parts.bot_chat.tidy()
 
-    def _poll_seconds(self) -> int:
-        """How long Telegram may wait for an update. The loop does nothing else in that time."""
-        if self._has_more:
-            return 0
+    def _can_wait(self) -> float:
+        """For how many seconds there is nothing to do, if no update comes and nothing beside the loop is done."""
         if self.parts.scheduler.busy:
-            return 1  # An answer from Claude can come at any moment.
-        due = self.parts.scheduler.next_due()
-        return POLL_SECONDS if due is None else max(0, min(POLL_SECONDS, int(due - self._clock())))
+            return 0.5  # Claude can wait for the bot, and the preview of an answer grows.
+        due = self.parts.scheduler.next_due() if self.parts.app.now.owner else None
+        # Never 0. Else work that is due and can't start would keep the loop busy.
+        return POLL_SECONDS if due is None else max(0.1, min(POLL_SECONDS, due - self._clock()))
 
 
 @dataclass(frozen=True)
@@ -170,6 +168,12 @@ def connect(
 ) -> Parts:
     """Make the parts from the bottom to the top. Without `mlflow`, there are no traces."""
     app = AppState(data)
+    wake = threading.Event()  # Something beside the loop is done.
+
+    def beside(work: Callable[[], Any]) -> Future[Any]:
+        future = run_beside(work)
+        future.add_done_callback(lambda _: wake.set())
+        return future
 
     def keep_error(event: Event) -> None:
         try:
@@ -222,7 +226,7 @@ def connect(
         clock,
         log,
     )
-    at_agent = DraftRequests(folder, agent, files, chats, stickers, shared)
+    at_agent = DraftRequests(folder, agent, files, chats, shared)
     replies = Replies(app, chats, stickers, cards, outcomes, clock, log, settings.wait, at_agent)
     send = Send(gateway, app, chats, cards, replies, can_send, outcomes, log)
     of_chats = AgentCards(chats, cards, replies, can_send, shared, log)
@@ -246,7 +250,7 @@ def connect(
             (learning, 1),
             (sticker_looks, 1),
         ],
-        run_beside,
+        beside,
         log,
     )
     inbox = Inbox(chats, cards, bot_chat, clock)
@@ -314,7 +318,7 @@ def connect(
         log=log,
         bot_chat=bot_chat,
         access=access,
-        updates=Polling(gateway, app, access, incoming, bot_chat, clock, log),
+        updates=Polling(gateway, app, access, incoming, bot_chat, clock, log, beside, wake),
         history=history,
         conversation=conversation,
         cards=cards,

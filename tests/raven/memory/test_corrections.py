@@ -74,7 +74,7 @@ def left(harness: Harness) -> str:
 
 def corrections(harness: Harness) -> list[Side]:
     """The side sessions that corrected a file. All others prepare a card."""
-    return [each for each in harness.agent.sdk.sides if "deleted" in json.loads(each.text)]
+    return [each for each in harness.agent.sdk.sides if "deleted" in each.data]
 
 
 def sides(harness: Harness) -> int:

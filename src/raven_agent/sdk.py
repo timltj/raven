@@ -6,7 +6,7 @@ The SDK starts the engine that is in its package.
 import json
 import logging
 import shutil
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 from contextlib import aclosing
 from dataclasses import replace
 from pathlib import Path
@@ -18,6 +18,10 @@ from claude_agent_sdk import (
     CanUseTool,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookContext,
+    HookInput,
+    HookJSONOutput,
+    HookMatcher,
     Message,
     PermissionMode,
     SdkMcpTool,
@@ -40,6 +44,9 @@ from raven_interface.work import ModelChoice, Settings
 PERMISSION_MODE: PermissionMode = "auto"
 # For one message of the engine, in signs. A file that Claude reads is in one, and the 1 MB of the SDK is less than a photo.
 LONGEST_MESSAGE = 64 * 1024 * 1024
+# In tokens, for the conversation. From 33,000 below it, the engine sums up the older parts. Its own 400,000 is too much here: an
+# hour after the last words the prompt cache is gone, and the next answer pays for all of it again.
+WINDOW = 150_000
 SIDE_STEPS = 6  # How often Claude may go on in a side session, such as after a card that can't be shown.
 
 # The proxy in `docker/envoy.yaml`, the only way out. The first port is Claude, and the second one the web.
@@ -67,9 +74,15 @@ class Sdk(Protocol):
         """Delete its file, and what the engine noted beside it. Nothing happens if there is none."""
 
     def side_options(
-        self, instructions: str, chosen: Settings, tools: Sequence[SdkMcpTool[Any]], form: Json | None
+        self,
+        instructions: str,
+        chosen: Settings,
+        tools: Sequence[SdkMcpTool[Any]],
+        form: Json | None,
+        is_over: Callable[[], bool] = lambda: False,
     ) -> ClaudeAgentOptions:
-        """Those of a side session. It has these tools and no other one. `form` is the JSON schema of its answer."""
+        """Those of a side session. It has these tools and no other one. `form` is the JSON schema of its answer. After a
+        tool, the session ends if it `is_over`."""
 
     def ask(self, content: list[Json], options: ClaudeAgentOptions) -> AsyncGenerator[Message]:
         """One prompt, and all that comes back. No session and no file is left."""
@@ -128,6 +141,7 @@ class RealSdk:
                 "type": "preset",
                 "preset": "claude_code",
                 "append": about_raven(self._settings, self._chats),
+                "snapshot": False,  # Else a session keeps the text it began with, and never hears of a new rule or site.
             },
             mcp_servers={SERVER: our_tools(current, self._attachments)},
             allowed_tools=[
@@ -141,6 +155,7 @@ class RealSdk:
             skills=self.skills.on(chosen),
             settings=json.dumps(
                 {
+                    "autoCompactWindow": WINDOW,
                     "autoMemoryDirectory": str(self._work / MEMORY),  # Else the memory is in a folder of the engine.
                     # `skills` counts only for the conversation, and this also for its subagents.
                     "skillOverrides": dict.fromkeys(self.skills.off(chosen), "off"),
@@ -160,9 +175,18 @@ class RealSdk:
         )
 
     def side_options(
-        self, instructions: str, chosen: Settings, tools: Sequence[SdkMcpTool[Any]], form: Json | None
+        self,
+        instructions: str,
+        chosen: Settings,
+        tools: Sequence[SdkMcpTool[Any]],
+        form: Json | None,
+        is_over: Callable[[], bool] = lambda: False,
     ) -> ClaudeAgentOptions:
         """A stranger can start a side session, so it gets nothing that isn't here."""
+
+        async def after_tool(given: HookInput, call: str | None, context: HookContext) -> HookJSONOutput:
+            return {"continue_": not is_over()}
+
         return ClaudeAgentOptions(
             env=self._environment(),
             model=chosen.model,
@@ -176,6 +200,8 @@ class RealSdk:
             allowed_tools=[f"mcp__{SERVER}__{each.name}" for each in tools],
             permission_mode="dontAsk",  # It refuses every tool that isn't allowed by name.
             max_turns=SIDE_STEPS,
+            # Else Claude reads the whole prompt once more after its card, only to say "ok". The end still has the cost.
+            hooks={"PostToolUse": [HookMatcher(hooks=[after_tool])]},
             setting_sources=[],
             settings=json.dumps({"autoMemoryEnabled": False}),
             output_format={"type": "json_schema", "schema": form} if form else None,
@@ -204,10 +230,12 @@ class RealSdk:
         # The proxy puts the login of the owner in the place of this one. The engine only has to know which kind it is.
         pays = {"CLAUDE_CODE_OAUTH_TOKEN": "placeholder"}
         if self._settings.login == "key":
-            # Without the second one, the engine asks for five minutes, and the owner pays for each session again and again.
-            pays = {"ANTHROPIC_API_KEY": "placeholder", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"}
+            pays = {"ANTHROPIC_API_KEY": "placeholder"}
         return {
             **pays,
+            # Else the engine asks for five minutes with a key or beyond the limit of a plan. Then the owner pays for each
+            # session again and again, and the service refuses the hour of `CacheBreakpoint` in `side_sessions/session.py` after it.
+            "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h",
             "ANTHROPIC_BASE_URL": CLAUDE,
             "CLAUDE_CODE_GZIP_REQUEST_BODIES": "0",  # The proxy reads each request, and refuses a compressed one.
             "HTTP_PROXY": WEB,  # Also for the shell of Claude, such as for curl.

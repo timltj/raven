@@ -18,6 +18,6 @@ If nothing fits, say so, and that they can send you one sticker of a pack that t
 
 ## A draft would have one
 
-The owner's taste decides: how they use stickers with this person, and what your memory says about it. Prefer one that they have sent this person, because it has a meaning between the two already.
+The owner's taste decides: how they use stickers with this person, and what your memory says about it. Prefer one that they have sent this person, because it has a meaning between the two already. That is one with this chat in `used_in`, or with `owner_uses_here` if you searched with `find_stickers`.
 
-Put the `id` into `sticker`. Without a list, or for a sticker without `shows`, put the emoji there that says it best, and Raven takes one of the owner's stickers with it. One without `packs` can only be on a card for the chats in `used_in`. With `sticker_reply_to`, the sticker is a direct reply to that message. If the card says that Raven has no such sticker, tell the owner.
+Put the `id` into `sticker`. If nothing says what is on a sticker, put the emoji there that says it best, and Raven takes one of the owner's stickers with it. One in stickers.jsonl without `packs` can only be on a card for the chats in `used_in`. With `sticker_reply_to`, the sticker is a direct reply to that message. If the card says that Raven has no such sticker, tell the owner.

@@ -70,7 +70,7 @@ class Pack:
 
 @dataclass(frozen=True)
 class All:
-    """All stickers of the owner, for the conversation."""
+    """All stickers of the owner. The agent has the list as a file, and gives a draft only what its chat can have."""
 
     made_of: tuple[object, ...] = ()  # To see if it is still right.
     by_id: Mapping[str, Sticker] = field(default_factory=dict)
@@ -199,34 +199,6 @@ class Stickers:
     def _news_with(self, new: News) -> list[News]:
         """What is new about a pack takes the place of what was there about it."""
         return [*(each for each in self.state.now.news if each.pack != new.pack), new]
-
-    def for_claude(self, chat: int) -> dict[str, list[str]]:
-        """The emojis to choose from. Empty if there is no sticker."""
-        here = [each.emoji for each in self._chats.state(chat).stickers]
-        others = [each.emoji for each in self.in_packs() if each.emoji not in here]
-        if not here and not others:
-            return {}
-        return {"owner_uses_here": [*dict.fromkeys(here)], "others": [*dict.fromkeys(others)]}
-
-    def listed(self, chat: int) -> str:
-        """Each sticker that this chat can have, with what is on it: one line of JSON for each. Empty if Claude has
-        looked at none of them, because then the emojis say as much."""
-        here, shows = {each.file for each in self._chats.state(chat).stickers}, self.state.now.shows
-        known = {each.file: each for each in self._known(chat)}  # Each one once.
-        if not known.keys() & shows.keys():
-            return ""
-        return "".join(
-            to_json(
-                {
-                    "id": _id(each),
-                    "emoji": each.emoji,
-                    **({"owner_uses_here": True} if each.file in here else {}),
-                    **_shows(shows, each),
-                }
-            )
-            + "\n"
-            for each in known.values()
-        )
 
     def all(self) -> All:
         now, used = self.state.now, {chat: self._chats.state(chat).stickers for chat in self._chats.all()}

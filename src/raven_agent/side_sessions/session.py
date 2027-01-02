@@ -7,7 +7,7 @@ it must know is in the prompt, and whoever starts it puts nothing about anyone e
 
 import asyncio
 import base64
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import aclosing, suppress
 from dataclasses import dataclass
 from pathlib import PurePath
@@ -25,6 +25,11 @@ Json = dict[str, Any]
 MOST_AT_ONCE = 3  # Of all kinds together. The conversation never waits for them.
 SECONDS = 240  # For one.
 PICTURES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+class CacheBreakpoint(str):
+    """A text of the prompt with a cache breakpoint at its end: the API keeps the prompt up to there for an hour. The next session
+    that begins with the very same texts pays almost nothing for them. Only one in a prompt can be this."""
 
 
 @dataclass(frozen=True)
@@ -53,13 +58,14 @@ class SideSessions:
         prompt: Sequence[str | File],
         tools: Sequence[SdkMcpTool[Any]] = (),
         form: Json | None = None,
+        is_over: Callable[[], bool] = lambda: False,
     ) -> Result:
-        """Wait for a free place, and do one. Claude has only these `tools`, or
-        fills in the `form`, which is a JSON schema of an object. Only a cancellation raises an error: whatever else goes
+        """Wait for a free place, and do one. Claude has only these `tools`, and after one the session ends if it `is_over`. Or
+        it fills in the `form`, which is a JSON schema of an object. Only a cancellation raises an error: whatever else goes
         wrong is a `why` of the end. Nothing is tried again here."""
         async with self._room:
             hearing, began, answer = EventStream(), monotonic(), None
-            options = self._sdk.side_options(instructions, self._chosen.now, tools, form)
+            options = self._sdk.side_options(instructions, self._chosen.now, tools, form, is_over)
             with suppress(Exception):  # Its text can quote the chat. After a result, that one says what is wrong.
                 async with asyncio.timeout(SECONDS), aclosing(self._sdk.ask(_blocks(prompt), options)) as messages:
                     async for message in messages:
@@ -82,7 +88,13 @@ class SideSessions:
 
 
 def _blocks(prompt: Sequence[str | File]) -> list[Json]:
-    return [{"type": "text", "text": each} if isinstance(each, str) else _block(each) for each in prompt]
+    return [_text(each) if isinstance(each, str) else _block(each) for each in prompt]
+
+
+def _text(text: str) -> Json:
+    """The API takes four breakpoints in a request. Three are the engine's, and their time must be the same: see `sdk.py`."""
+    breakpoint_ = {"cache_control": {"type": "ephemeral", "ttl": "1h"}} if isinstance(text, CacheBreakpoint) else {}
+    return {"type": "text", "text": text, **breakpoint_}
 
 
 def _block(file: File) -> Json:

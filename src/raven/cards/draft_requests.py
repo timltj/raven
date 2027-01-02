@@ -18,7 +18,6 @@ from raven.agent.scheduler import NextRun
 from raven.agent.work_requests import AgentLink, Callbacks, Kept, Traced, WorkRequests, run_of
 from raven.cards.attachments import to_look_at
 from raven.cards.proposal import Proposal
-from raven.cards.stickers import StickersOfOwner
 from raven.chats.allowed_links import links_of
 from raven.chats.owner_profile import OwnerProfile
 from raven.chats.state import ChatState, Message
@@ -99,13 +98,11 @@ class DraftRequests:
         agent: AgentLink,
         files: AgentFiles,
         chats: ChatStore,
-        stickers: StickersOfOwner,
         shared: OwnerProfile,
     ) -> None:
         self._agent = agent
         self._files = files
         self._chats = chats
-        self._stickers = stickers
         self._shared = shared
         self._clock = agent.clock
         self._state = StateFile(folder / "drafts.json", DraftRequestsState())
@@ -154,8 +151,6 @@ class DraftRequests:
                 name=state.name,
                 files=numbers,
                 maybe_sent=state.maybe_sent,
-                emojis=self._stickers.for_claude(chat),
-                stickers=self._stickers.listed(chat),
             )
             going = Going(work=work, version=version, as_of=self._agent.traces.number())
             self._asking.add(going)
@@ -219,7 +214,7 @@ def hear(client: AgentClient, going: Going, run: Run, came: Came, event: Event) 
             its = as_answer(event, came.links)
             came.answer = its or came.answer
             said = IS_THERE if its else NOTHING_IN_IT
-        client.answer(going.work.id, Said(event=event.id, said=said))
+        client.answer(going.work.id, Said(event=event.id, said=said, is_done=said != NOTHING_IN_IT))
 
 
 def as_answer(card: Card, links: Links) -> Proposal | None:

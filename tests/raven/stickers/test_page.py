@@ -171,7 +171,7 @@ def test_no_new_draft_has_a_sticker_of_a_removed_pack(harness: Harness) -> None:
     for _ in range(2):
         harness.claude.will("ha", sticker=id_of(cat))
         writes(harness)
-        assert "stickers" not in harness.claude.requests[-1].data
+        assert harness.claude.requests[-1].options.allowed_tools == ["card"]
         assert harness.cards() == [f"Draft for Mira\n\n{NO_STICKER}\n\nha"]
         harness.tap("Send")
     assert harness.got() == ["ha", "ha"]

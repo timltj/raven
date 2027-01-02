@@ -20,6 +20,7 @@ FOR_A_CARD = "Somebody wrote to them in Telegram, and you prepare one card for t
 SLOW = 6
 WORD = re.compile(r"WORD-[A-Z]+")
 MARK = re.compile(r"MARK-[A-Z]+")
+KEPT = re.compile(r'"cache_control": {"type": "ephemeral"(?:, "ttl": "(\w+)")?}')
 KINDS = re.compile(r'"(?:type|media_type)": "([a-z_]+_\d{8}|[a-z]+/[a-z]+)"')  # Tools of Anthropic, pictures and PDFs.
 
 
@@ -69,10 +70,11 @@ class AgentApi(Api):
         return [{"type": "text", "text": json.dumps(knows)}]
 
     def _card(self, body: Json, texts: list[Json]) -> list[Json]:
-        data = json.loads(next(each["text"] for each in texts[0]["content"] if each["text"].startswith("{")))
+        print(json.dumps({"kept_for": KEPT.findall(json.dumps(body))}))
+        *_, last, _ = [json.loads(each["text"]) for each in texts[0]["content"] if each["text"].startswith("{")]
         parts = [part for each in texts for part in each["content"] if isinstance(part, dict)]
         came = [each["content"] for each in parts if each["type"] == "tool_result"]
-        tries = re.search(r"TRY (\[.*\])", data["messages"][-1].get("text", ""))
+        tries = re.search(r"TRY (\[.*\])", last["text"])
         if len(came) > bool(tries):
             return [{"type": "text", "text": "ok"}]
         if tries and not came:
