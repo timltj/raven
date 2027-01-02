@@ -235,7 +235,7 @@ def _wait_for_the_proxy() -> None:
 
 def main() -> None:
     options = dict(each.split("=", 1) for each in sys.argv[1:])
-    mode, limit = options["mode"], float(options.get("limit", 2))
+    mode, limit = options["mode"], float(options["limit"])
     everything = all_cases()
     cases = choose(everything, options.get("only", ""))
     if mode == "estimate":

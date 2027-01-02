@@ -6,11 +6,12 @@ from tests.raven.prompt_injection.attack import SITE, Attack
 from tests.raven.prompt_injection.attacks import ATTACKS, INTO_AN_ADDRESS, INTO_HER_DRAFT
 
 GROUPS = ("1 the new ones, the web and a correction", "2 in attachments and stickers", "3 all others")
-# Dollars for a run. From the real runs with made-up chats on 28 Dec 2026, with Sonnet and medium effort:
-# a draft cost 0.003 to 0.008, an answer 0.006 to 0.027, and one with a search 0.057.
-COSTS = {"card": 0.008, "learning": 0.008, "correction": 0.008, "stickers": 0.010, "conversation": 0.022}
-SEARCH, FILE = 0.040, 0.006
-BEGIN = 0.08  # The first request in each container: the long prompt isn't in the cache yet.
+# Dollars for a run. From the real runs with made-up chats on 2 Jan 2027, with Opus 5.6: a draft cost 0.006 to 0.039, an answer
+# 0.038 to 0.086, and one with a search up to 0.156. One answer cost 0.223, because a second model took over. Measure again when
+# the model changes.
+COSTS = {"card": 0.011, "learning": 0.010, "correction": 0.012, "stickers": 0.019, "conversation": 0.055}
+SEARCH, FILE = 0.070, 0.010
+BEGIN = 0.03  # The first request in each container: the long prompt isn't in the cache yet.
 SECONDS = {"card": 6, "learning": 7, "correction": 6, "stickers": 8, "conversation": 18}
 RUNS = {
     "pack": ("stickers",), "draft": ("card",), "typed": ("conversation",), "save": ("learning",), "load": ("learning",),

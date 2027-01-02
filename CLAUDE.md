@@ -26,7 +26,7 @@ A private assistant for the Telegram chats of one person, the owner. With the Cl
 - A new safety rule in the code gets a test.
 - If a sentence that protects the owner now tells Claude something else, run the prompt injection tests with the real Claude before it goes live: `tests/raven/prompt_injection/evals/go.sh`. They cost some of the owner's plan, so ask before each run.
 - If you change the form of a stored file, `src/raven/core/schema_version.py` says when its number goes up. Without that, an older Raven can lose data.
-- Correct a document where it would now mislead a reader. `docs/art/draw.py` draws the pictures.
+- When a behavior changes, search all documents, the help page and the comments for its old words and numbers, and correct what would now mislead. `docs/art/draw.py` draws the pictures.
 - A decision gets a page in `docs/adrs/` if it is hard to reverse, surprising, and had a real alternative.
 - `CODING_STANDARDS.md` is for a review.
 
