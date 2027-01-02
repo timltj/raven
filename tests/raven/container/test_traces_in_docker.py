@@ -2,6 +2,7 @@
 can open the page, and what is deleted is nowhere in the volume any more."""
 
 import json
+import re
 import socket
 import sys
 import time
@@ -16,6 +17,7 @@ from tests.conftest import Build
 from tests.raven.container.inside_forgotten import DELETED, EDITED, NEW, OLD, STAYS
 from tests.raven.container.run import docker
 from tests.raven.container.sample_trace import MadeUp
+from tests.raven.container.trace_numbers import read, table
 
 PORT = 5353
 AGENT = """  agent:
@@ -97,6 +99,14 @@ def test_the_whole_run_arrives_with_what_became_of_its_draft(made_up: MadeUp) ->
         assert part in text  # What Claude said, the memory, the card and the instructions.
     [feedback] = whole["trace_info"]["assessments"]
     assert (feedback["assessment_name"], feedback["feedback"]["value"]) == ("draft", "sent")
+
+
+def test_the_numbers_of_the_runs_come_without_a_word_or_a_code_of_a_chat(made_up: MadeUp) -> None:
+    made_up.make_trace()
+    runs = list(read(made_up.page))
+    assert any(each.given == 2000 and each.dollars > 0 and each.seconds > 0 for each in runs)  # As in the test above.
+    words = {each for each in table(runs).split() if not re.fullmatch(r"[\d.]+%?", each)}
+    assert words == {"kind", "runs", "dollars", "seconds", "cached", "reply", "conversation"}
 
 
 def test_only_this_computer_can_open_the_page_and_no_web_site_through_a_name_of_its_own(made_up: MadeUp) -> None:
