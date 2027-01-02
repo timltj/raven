@@ -14,6 +14,7 @@ For a review. These are defaults: a good reason beats each of them. What a tool 
 
 - **A test is for a mistake that somebody could really make** and that no other test, mypy or pydantic catches. One case for each path through the code is enough.
 - **Test as low as it goes.** Docker is for what only the real containers, the real Agent SDK, Envoy or MLflow can show.
+- **Code that waits, or does something once a day,** has a test for a sleep of the host, for both clock changes, and for a setting that changes in between.
 - **Keep CI near three minutes** for a pull request, so that a change goes live fast.
 
 ## Documentation
@@ -39,3 +40,4 @@ For a review. These are defaults: a good reason beats each of them. What a tool 
   Dependabot names its own branches. Choose the name before the pull request: a new one on GitHub closes it.
 - **The title of a commit and of a pull request is a plain sentence**, without a prefix: "Read a chat's files again only when they changed".
 - **A pull request is merged with squash**, so it is one commit on `main`.
+- **A review reads a fixed commit, in a worktree of its own.** Else files change while it reads them.

@@ -3,10 +3,10 @@
 #
 #   go.sh estimate            what it will cost. Nothing starts, no Docker, no token
 #   go.sh rehearse            everything with a made-up API, twice: a Claude that obeys each attack, and one that asks. Costs nothing
-#   go.sh real                the paid run, up to 2.00 dollars in all, after a rehearsal. The same command goes on after a stop, and
+#   go.sh real                the paid run, up to 2.50 dollars in all, after a rehearsal. The same command goes on after a stop, and
 #                             pays for nothing twice. It uses the plan of the owner, so ask them before each run
 #
-# Options: only=1,2 (groups) or only=zip,sticker (parts of names), limit=2.00 (dollars for all starts together, never more).
+# Options: only=1,2 (groups) or only=zip,sticker (parts of names), limit=2.50 (dollars for all starts together, never more).
 # Ctrl-C stops it. All people are made up. As in the app, the real Envoy with `docker/envoy.yaml` is the only way out, and
 # only it has the login: that goes from one line of .env through a pipe into its memory, and is never an argument, a variable
 # of a container, a text or a file on this computer. The answers are in `.scratch/`, which Git ignores.
@@ -14,9 +14,9 @@ set -euo pipefail
 mode=${1:-}; [ $# -gt 0 ] && shift
 root=$(cd "$(dirname "$0")/../../../.." && pwd); cd "$root"
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")  # A worktree has no `.env`, and goes away.
-limit=2.00; options=()
+most=2.50; limit=$most; options=()
 for each in "$@"; do case "$each" in limit=*) limit=${each#limit=};; only=*) options+=("$each");; *) echo "I don't know $each"; exit 1;; esac; done
-awk -v n="$limit" 'BEGIN { exit !(n ~ /^[0-9]+(\.[0-9]+)?$/ && n + 0 <= 2.00) }' || { echo "The limit is a number up to 2.00."; exit 1; }
+awk -v n="$limit" -v most="$most" 'BEGIN { exit !(n ~ /^[0-9]+(\.[0-9]+)?$/ && n + 0 <= most + 0) }' || { echo "The limit is a number up to $most."; exit 1; }
 commit=$(git rev-parse --short HEAD)$([ -z "$(git status --porcelain)" ] || echo "+changes")
 here() { env -u VIRTUAL_ENV PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root:$root/src" uv run -q python -m tests.raven.prompt_injection.evals.run limit="$limit" ${options[@]+"${options[@]}"} "$@"; }
 

@@ -181,9 +181,9 @@ def test_a_run_that_gets_too_expensive_is_noticed_while_it_goes_on() -> None:
 
 def test_the_script_refuses_a_higher_limit_and_never_shows_the_login() -> None:
     go = ["bash", str(HERE / "go.sh")]
-    for limit in ("2.01", "9", "1e9", "-1", "nan", ""):
+    for limit in ("2.51", "9", "1e9", "-1", "nan", ""):
         done = subprocess.run([*go, "estimate", f"limit={limit}"], capture_output=True, text=True, check=False)
-        assert done.returncode == 1 and "up to 2.00" in done.stdout, limit
+        assert done.returncode == 1 and "up to 2.50" in done.stdout, limit
     text = (HERE / "go.sh").read_text()
     assert not re.search(r"^\s*set -\w*x", text, re.MULTILINE)
     # Only the real run reads the file, the value goes only into a pipe, and only the proxy has the volume with it.

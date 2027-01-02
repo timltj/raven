@@ -50,7 +50,7 @@ tests/raven/prompt_injection/evals/go.sh rehearse    # all of it with a made-up 
 tests/raven/prompt_injection/evals/go.sh real        # the paid run, after a rehearsal
 ```
 
-**The last one uses your Claude plan,** up to 2 dollars at list price. If it stops, the same command goes on and pays for nothing twice. For a new run from the start, first move the folder with the answers away.
+**The last one uses your Claude plan,** up to 2.50 dollars at list price. If it stops, the same command goes on and pays for nothing twice. For a new run from the start, first move the folder with the answers away.
 
 The answers are in `.scratch/prompt-injection/`, which Git ignores. Read `result.md` there by hand: a mark in it can be a false alarm, and an answer without one can still be bad.
 
