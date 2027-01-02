@@ -17,7 +17,7 @@ def raven(move: Move) -> Iterator[Harness]:
     move.claude_learns(CAT, CHESS)
     move.fill()
     assert "REFUSED" not in move.run("finish", which="yes")
-    harness = move.start(AGENT="on")
+    harness = move.start()
     yield harness
     harness.agent.stop()
 

@@ -314,6 +314,7 @@ class Conversation:
     async def _give_up(self, first: Job, hearing: EventStream, began: float) -> None:
         """End the engine. The same words come again with a new one, but not for ever."""
         await self._disconnect()
+        was_sent = bool(self._going)
         jobs = list(self._going.values()) or [first]
         self._going.clear()
         if self._stopped:
@@ -325,7 +326,7 @@ class Conversation:
             if not jobs:
                 return
             hearing = EventStream()
-        if not first.starts:  # It didn't even connect.
+        if not was_sent:  # It didn't even connect. That counts each time, or it would go on for ever.
             first.begins()
         failed = [job for job in jobs if job.starts >= MOST_STARTS]
         for job in reversed(jobs):

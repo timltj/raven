@@ -32,7 +32,7 @@ The `__init__.py` of each folder says more about it.
 | `src/raven_agent/` | The agent, a program of its own. Most of what Claude is told is text in `claude/` |
 | `src/raven_interface/` | What goes between the bot and the agent |
 | `src/raven_import/` | The import and the backup |
-| `./raven`, `./raven-import` | The two scripts that start all of this in Docker |
+| `./raven` | The script that starts all of this in Docker |
 | `docker/` | The images, the containers, and the settings of the proxy |
 | `tests/` | The tests, in the same folders. `tests/raven/harness.py` is the made-up Telegram and Claude |
 
@@ -45,12 +45,14 @@ The few rules for a change are in [CLAUDE.md](CLAUDE.md), for people and for cod
 All other tests use a made-up Claude, so they can't show if a prompt injection works. These do. They run in containers of their own with made-up people, and touch nothing of a Raven that runs.
 
 ```sh
-tests/raven/prompt_injection/evals/go.sh estimate    # what it will cost
-tests/raven/prompt_injection/evals/go.sh rehearse    # all of it with a made-up API, for free
-tests/raven/prompt_injection/evals/go.sh real        # the paid run, after a rehearsal
+uv run python -m tests.raven.prompt_injection.evals.go estimate    # what it will cost
+uv run python -m tests.raven.prompt_injection.evals.go rehearse    # all of it with a made-up API, for free
+uv run python -m tests.raven.prompt_injection.evals.go real        # the paid run, after a rehearsal
 ```
 
-**The last one uses your Claude plan,** up to 2.50 dollars at list price. If it stops, the same command goes on and pays for nothing twice. For a new run from the start, first move the folder with the answers away.
+**The last one uses the login in your `.env`,** a Claude plan or an API key, and says which. All starts together cost up to 2.50 dollars at list price. If it stops, the same command goes on and pays for nothing twice. For a new run from the start, first move the folder with the answers away.
+
+`--only zip,sticker` plays the attacks with these parts in their names, for a few cents, and `--only 1,2` whole groups. In a worktree, it uses the `.env` and the `.scratch/` of the main folder.
 
 The answers are in `.scratch/prompt-injection/`, which Git ignores. Read `result.md` there by hand: a mark in it can be a false alarm, and an answer without one can still be bad.
 

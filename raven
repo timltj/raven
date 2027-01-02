@@ -4,6 +4,10 @@ set -eu
 from=$PWD
 cd "$(dirname "$0")"
 
+# Every container, image and volume takes its name from this one. It is no setting: another name would be a second, empty Raven.
+# The tests put theirs here.
+NAME=raven
+
 is_mac() { [ "$(uname)" = Darwin ]; }
 
 # On Linux, a container sees who owns a file, and only its owner can open .env. So the account in the image gets the
@@ -12,7 +16,7 @@ RAVEN_UID=1000
 is_mac || [ "$(id -u)" = 0 ] || RAVEN_UID=$(id -u)
 export RAVEN_UID
 
-LABEL=local.raven.awake
+LABEL=local.$NAME.awake
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 # Only for a Mac, which goes to sleep. macOS runs this helper at login. It opens Docker, and keeps the Mac awake while
@@ -20,19 +24,19 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 # The text is in the plist because macOS stops background programs from reading the Desktop folder.
 install_helper() {
     mkdir -p "$HOME/Library/LaunchAgents"
-    cat > "$PLIST" <<'PLIST_END'
+    cat > "$PLIST" <<PLIST_END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>local.raven.awake</string>
+<key>Label</key><string>$LABEL</string>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><true/>
 <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>
 export PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin
 docker info >/dev/null 2>&amp;1 || docker desktop start >/dev/null 2>&amp;1
 while :; do
-    if [ "$(docker inspect -f '{{.State.Running}}' raven 2>/dev/null)" = true ]; then
-        caffeinate -i docker wait raven >/dev/null 2>&amp;1
+    if [ "\$(docker inspect -f '{{.State.Running}}' $NAME 2>/dev/null)" = true ]; then
+        caffeinate -i docker wait $NAME >/dev/null 2>&amp;1
     fi
     sleep 5
 done
@@ -55,60 +59,28 @@ remove_helper() {
 }
 
 # -p, because a COMPOSE_PROJECT_NAME in the shell would outrank the project name in the file.
-# MLflow has a profile, so that every command here knows it, but `start` leaves it out if it is off.
+# MLflow has a profile, so that every command here knows it, but `start` leaves it out if traces are off.
 export COMPOSE_PROFILES=traces
-compose() { docker compose -p raven -f docker/compose.yaml "$@"; }
+compose() { docker compose -p "$NAME" -f docker/compose.yaml "$@"; }
 
-# On, unless a line says off. `settings.py` reads the line in the same way, and `raven check` refuses every other value.
-has_traces() { ! grep -q '^[[:space:]]*RAVEN_TRACES[[:space:]]*=[[:space:]]*[oO][fF][fF][[:space:]]*$' .env; }
-
-stop() { echo "$1" >&2; exit 1; }
-
-# What .env has for this name. `raven check` has looked at it.
-value_of() { sed -n "s/^[^#=]*RAVEN_$1[[:space:]]*=[[:space:]]*//p" .env | sed 's/[[:space:]]*$//'; }
-
-# Each container gets only what it needs of .env, and none of them the file itself.
-# - The bot: these lines, in a file of its own. So it never has the login of Claude, and refuses to start with one.
-# - The proxy: that login, in a file with nothing else, because everyone who can use Docker can read the environment of a
-#   container. Nobody else gets it.
-# - The agent has a shell and reads what strangers write. So it gets no secret, and only four values, in its environment.
-#   `compose.yaml` and `src/raven_agent/settings.py` have the same names.
-FOR_THE_BOT="TELEGRAM_TOKEN NAME PRONOUNS TIME_ZONE QUIET_SECONDS MESSAGES_KEPT DIGEST NIGHT TRACES LOG"
-give_each_its_settings() {
-    for each in NAME PRONOUNS TIME_ZONE SITES; do export "RAVEN_$each=$(value_of "$each")"; done
-    key=$(value_of CLAUDE_API_KEY) token=$(value_of CLAUDE_TOKEN)
-    if [ "$key" ]; then export RAVEN_LOGIN=key; header=x-api-key; else export RAVEN_LOGIN=plan; header=authorization; fi
-    sites=$(printf %s "$RAVEN_SITES" | tr -d '[:space:]')
-    ( umask 077
-      for each in $FOR_THE_BOT; do printf 'RAVEN_%s=%s\n' "$each" "$(value_of "$each")"; done > .env.bot.new
-      printf %s "${token:+Bearer $token}$key" > .env.proxy.new
-      sed "s/header: authorization/header: $header/" docker/envoy.yaml | awk -v sites="${sites:-none.invalid}" '
-          /none\.invalid/ {
-              count = split(sites, site, ",")
-              for (i = 1; i <= count; i++) { line = $0; gsub(/none\.invalid/, site[i], line); print line }
-              next
-          }
-          { print }' > .env.proxy.yaml.new )
-    for each in .env.bot .env.proxy .env.proxy.yaml; do
-        if ! is_mac && [ "$(id -u)" = 0 ]; then chown "$RAVEN_UID" "$each.new"; fi
-        mv "$each.new" "$each"
-    done
-}
-
-# What an older Raven had and this one doesn't. `--remove-orphans` takes the container away.
-remove_runner() {
-    docker volume rm raven-exchange >/dev/null 2>&1 || true
-    docker image rm raven-runner:local >/dev/null 2>&1 || true
-}
+die() { echo "$1" >&2; exit 1; }
 
 # Without a bot that notes what must go, and without MLflow to delete it after 30 days, old traces would stay for good.
 delete_traces() {
-    docker volume inspect raven-traces >/dev/null 2>&1 || return 0
-    ( COMPOSE_PROFILES=traces; compose rm --stop --force mlflow trace-page ) &&
-        docker volume rm raven-traces >/dev/null || stop "I couldn't delete the traces. Do the same step again."
+    docker volume inspect "$NAME-traces" >/dev/null 2>&1 || return 0
+    { ( COMPOSE_PROFILES=traces; compose rm --stop --force mlflow trace-page ) && docker volume rm "$NAME-traces" >/dev/null; } ||
+        die "I couldn't delete the traces. Do the same step again."
 }
 
 is_true() { [ "$(docker inspect -f "{{.State.$1}}" "$2" 2>/dev/null)" = true ]; }
+
+# Docker 26 and older ignore `isolated` in `compose.yaml`, and say nothing. Then the agent could reach this computer.
+check_docker() {
+    version=$(docker version -f '{{.Server.Version}}')
+    [ "${version%%.*}" -ge 28 ] 2>/dev/null ||
+        die "Raven needs Docker 28 or newer, to keep Claude away from this computer. Yours is: $version
+Update Docker, and start again: https://docs.docker.com/engine/install/"
+}
 
 # --- backup and restore. The program is `src/raven_import/backup.py`. ---
 
@@ -117,12 +89,12 @@ password="" secret="" is_hidden="" may_be_paused=""
 # The bot sleeps first and wakes up last. So the agent never misses something that the bot already has from it.
 sleep_both() {
     may_be_paused=yes
-    for each in raven raven-agent; do
+    for each in "$NAME" "$NAME-agent"; do
         if is_true Running "$each" && ! is_true Paused "$each"; then docker pause "$each" >/dev/null; fi
     done
 }
 wake_both() {
-    for each in raven-agent raven; do
+    for each in "$NAME-agent" "$NAME"; do
         if is_true Paused "$each"; then
             docker unpause "$each" >/dev/null || echo "$each still sleeps. Type this: docker unpause $each" >&2
         fi
@@ -144,96 +116,192 @@ prepare() {
     trap clean_up EXIT
     trap 'exit 130' INT TERM HUP
     echo "Preparing ..."
-    docker build -q -f docker/Dockerfile --target import --build-arg "RAVEN_UID=$RAVEN_UID" -t raven-import:local . >/dev/null
+    compose --progress quiet build backup
 }
 
-# Only commands of the shell itself touch the password, because every list of programs shows arguments.
-ask_password() {
+# Sets `answer`. Only commands of the shell itself touch it, because every list of programs shows arguments.
+ask_hidden() {
     if [ -t 0 ]; then is_hidden=yes; stty -echo; fi
     echo "$1" >&2
-    IFS= read -r password || true
+    IFS= read -r answer || true
     if [ "$is_hidden" ]; then stty echo; is_hidden=""; fi
 }
 
-# The rest are options of Docker. The password and the files go through its input.
+# Options of Docker, the service and the step. The password and the files go through the input.
 in_container() {
-    step=$1; shift
-    docker run --rm -i --name raven-backup --network none --log-driver none --read-only --tmpfs /tmp:mode=1777 \
-        --cap-drop ALL --security-opt no-new-privileges:true --entrypoint python "$@" \
-        raven-import:local -m raven_import.backup "$step"
+    compose --progress quiet run --rm -T --name "$NAME-backup" "$@" || {
+        code=$?
+        [ "$code" != 137 ] || echo "It needs more memory than it may have. See Limits in docs/importing-chats.md." >&2
+        return "$code"
+    }
 }
 
-open_backup() { { printf '%s\n' "$password"; cat "$1"; } | in_container open; }
+open_backup() { { printf '%s\n' "$password"; cat "$1"; } | in_container backup open; }
 
 backup() {
-    [ -f .env ] || stop "There is no .env, so there is nothing to back up."
+    [ -f .env ] || die "There is no .env, so there is nothing to back up."
     # Else Docker would make an empty one.
-    docker volume inspect raven-data >/dev/null 2>&1 || stop "I can't find the volume raven-data. Does Docker run?"
+    docker volume inspect "$NAME-data" >/dev/null 2>&1 || die "I can't find the volume $NAME-data. Does Docker run?"
     prepare
-    ask_password "A password for the backup, with at least 12 signs. You won't see it. Without it, nobody can open the file."
-    first=$password
-    ask_password "The same password again:"
-    [ "$first" = "$password" ] || stop "These were two different passwords."
+    ask_hidden "A password for the backup, with at least 12 signs. You won't see it. Without it, nobody can open the file."
+    password=$answer
+    ask_hidden "The same password again:"
+    [ "$answer" = "$password" ] || die "These were two different passwords."
     file="raven-backup-$(date +%Y-%m-%d-%H%M%S)"
     secret=$file.new
     # Asleep and not stopped: that is shorter, and no run of Claude is lost.
     sleep_both
     # On a Mac, tar would add files of its own. With -h, a link counts as what it points to.
+    # A pipe says only how its last program ended. So if tar left a file out, that goes around it.
     # shellcheck disable=SC2046  # Without me/, it must be no word at all.
-    { printf '%s\n' "$password"; COPYFILE_DISABLE=1 tar -chf - .env $([ ! -d me ] || echo me); } |
-        in_container save --mount type=volume,src=raven-data,dst=/app/data,readonly \
-            --mount type=volume,src=raven-agent,dst=/app/agent,readonly > "$secret"
+    left_out=$( { { printf '%s\n' "$password"; COPYFILE_DISABLE=1 tar -chf - .env $([ ! -d me ] || echo me) || echo yes >&3; } |
+        in_container -v "$NAME-data:/app/data:ro" -v "$NAME-agent:/app/agent:ro" backup save > "$secret"; } 3>&1 )
     wake_both
+    [ ! "$left_out" ] || die "I can't read every file of .env and me/, so there is no backup. The lines above say which one."
     open_backup "$secret" >/dev/null  # Only what can be read again is a backup.
     mv "$secret" "$file"
     echo "Your backup is $PWD/$file. Keep a copy on another computer, and the password somewhere else."
 }
 
 restore() {
-    [ "$1" ] || stop "Use: ./raven restore <file>"
+    [ "$1" ] || die "Use: ./raven restore <file>"
     case "$1" in /*) file=$1 ;; *) file=$from/$1 ;; esac
-    [ -f "$file" ] && [ -r "$file" ] || stop "I can't read that file."
-    if is_true Running raven || is_true Running raven-agent; then stop "The bot runs here. Stop it first: ./raven stop"; fi
+    [ -f "$file" ] && [ -r "$file" ] || die "I can't read that file."
+    if is_true Running "$NAME" || is_true Running "$NAME-agent"; then die "The bot runs here. Stop it first: ./raven stop"; fi
     prepare
-    ask_password "The password of the backup. You won't see it."
+    ask_hidden "The password of the backup. You won't see it."
+    password=$answer
     secret=.restored.new
     open_backup "$file" > "$secret"  # This checks the whole file, and nothing is changed yet.
-    if [ -e .env ] || [ -e me ] || docker volume inspect raven-data >/dev/null 2>&1 ||
-        docker volume inspect raven-agent >/dev/null 2>&1; then
+    if [ -e .env ] || [ -e me ] || docker volume inspect "$NAME-data" >/dev/null 2>&1 ||
+        docker volume inspect "$NAME-agent" >/dev/null 2>&1; then
         echo "There is a Raven here already. The backup takes its place, and its chats, memories and settings are gone for good."
         echo "To go on, type yes:"
         IFS= read -r answer || true
-        [ "$answer" = yes ] || stop "Nothing has changed."
+        [ "$answer" = yes ] || die "Nothing has changed."
     fi
     delete_traces  # They are from another time than the backup, so its bot wouldn't know what must go.
-    { printf '%s\n' "$password"; cat "$file"; } |
-        in_container fill --mount type=volume,src=raven-data,dst=/app/data \
-            --mount type=volume,src=raven-agent,dst=/app/agent && tar -xof "$secret" ||
-        stop "The restore isn't done. Do the same step again."
+    { { printf '%s\n' "$password"; cat "$file"; } | in_container restore fill && tar -xof "$secret"; } ||
+        die "The restore isn't done. Do the same step again."
     echo "Everything is back as it was at the backup."
     echo "The old one must stay off: two bots with the same token take messages away from each other."
     echo "So type ./raven stop on the old host, and then ./raven start here."
 }
 
+# --- import. The program is `src/raven_import/cli.py`. ---
+
+USE_IMPORT="Use: ./raven import <step>, in this order:
+  list     checks the export, and writes the list of people
+  fill     stores the chats of everyone who is still on the list
+  two      Claude reads two chats, and you hear what the others will take
+  rest     Claude reads the others
+  look     shows you what Claude remembers about a person
+  again    if that is wrong: lets Claude read some chats once more, with the next rest
+Then start the bot with ./raven start, and at the end:
+  finish   deletes the export and the list"
+
+# The name of the export's folder has the password in it. So only the shell itself touches these two, and the container gets
+# them on its input. Sets `export_name`, `password` and `around`, the folder around the export, which is an option of Docker.
+ask_export() {
+    ask_hidden "Drag the folder of the export into this window, and press Enter. You won't see it."
+    typed=$answer
+    password="" around=""
+    while [ "$typed" != "${typed%[[:space:]]}" ]; do typed=${typed%?}; done
+    # shellcheck disable=SC2088  # The owner typed this sign.
+    case "$typed" in "~/"*) typed=$HOME/${typed#"~/"} ;; esac
+    # A dragged folder comes with a "\" before each special sign.
+    [ -d "$typed" ] || typed=$(printf %s "$typed" | sed 's/\\\(.\)/\1/g')
+    if [ ! -d "$typed" ]; then
+        [ "$step" = finish ] || die "There is no such folder."
+        # The program knows if it has deleted the export before a stop. Else it refuses this.
+        echo "There is no such folder. If the export is gone already, I do the rest."
+        export_name=""
+        return
+    fi
+    # An error of the shell would quote the path.
+    typed=$(cd "$typed" >/dev/null 2>&1 && pwd -P) ||
+        die "I can't open that folder. On a Mac: may Terminal open it? See System Settings > Privacy & Security > Files and Folders."
+    export_name=${typed##*/} around=${typed%/*}
+    around=${around:-/}
+    if [ "$step" != finish ]; then
+        ask_hidden "Now its password, and Enter. You won't see it."
+        password=$answer
+        [ "$password" ] || die "The password is missing."
+    fi
+    case "$around" in
+    *"${password:-Telegram Export}"*)
+        die "Move the export out of the folder around it, such as to Downloads. That folder's name would be visible." ;;
+    *:*) die "Docker can't open a path with a colon. Move the export to a folder without one, such as Downloads." ;;
+    esac
+}
+
+# The rest are what the step may see, as options of Docker, and the service.
+run_step() { compose --progress quiet run --rm --name "$NAME-import" "$@" "$step"; }
+
+import() {
+    step=$1
+    case "$step" in
+    help) echo "$USE_IMPORT"; return ;;
+    list|fill|two|rest|again) [ -f .env ] || die "There is no .env. Type this, and fill it in: cp .env.sample .env" ;;
+    look) { [ -t 0 ] && [ -t 1 ]; } || die "This step shows names and words, so it works only in a Terminal." ;;
+    finish) ;;
+    *) die "$USE_IMPORT" ;;
+    esac
+    export DOCKER_CLI_HINTS=false  # Else Docker Desktop adds an advertisement to each refusal of the import.
+    settings="$PWD/.env:/app/.env:ro" people="$PWD/import-list:/host" data="$NAME-data:/app/data"
+    prepare
+    if is_mac; then caffeinate -i -w $$ & fi  # Until this script ends. A Mac would go to sleep in the middle.
+    case "$step" in
+    list)
+        ask_export
+        mkdir -p import-list
+        printf '/exports/%s\n%s\n' "$export_name" "$password" |
+            run_step -T -v "$settings" -v "$people" -v "$around:/exports:ro" import
+        echo "The list is in $PWD/import-list/raven-import/people.txt" ;;
+    fill)
+        ask_export
+        mkdir -p import-list
+        printf '/exports/%s\n%s\n' "$export_name" "$password" |
+            run_step -T -v "$settings" -v "$people" -v "$data" -v "$around:/exports:ro" import ;;
+    two|rest)
+        [ -d me ] || die "There is no me/. docs/getting-started.md says how to make it."
+        run_step -T -v "$settings" -v "$PWD/me:/app/me:ro" -v "$data" import-with-claude </dev/null ;;
+    look) run_step -v "$data:ro" import ;;
+    again)
+        ask_export
+        echo "The numbers of the people, as in the list, or: all"
+        IFS= read -r which || true
+        printf '/exports/%s\n%s\n%s\n' "$export_name" "$password" "$which" |
+            run_step -T -v "$settings" -v "$data" -v "$around:/exports:ro" import ;;
+    finish)
+        ask_export
+        echo "Did you read some memories, and can the export go for good? Type yes:"
+        IFS= read -r answer || true
+        mkdir -p import-list
+        printf '/exports/%s\n%s\n' "$export_name" "$answer" |
+            run_step -T -v "$people" -v "$data" ${around:+-v "$around:/exports"} import
+        rmdir import-list 2>/dev/null || true ;;
+    esac
+}
+
+USE="Use: ./raven start | stop | status | logs | import <step> | backup | restore <file>"
 case "${1:-help}" in
 start)
     # Docker would make a folder in its place.
-    [ -f .env ] || stop "There is no .env. Type this, and fill it in: cp .env.sample .env"
-    # The bot before this one has the same token, so each would take messages away from the other.
-    if is_true Running chat-assistant; then
-        stop "The bot before this one still runs. Stop it first: docker stop chat-assistant"
-    fi
+    [ -f .env ] || die "There is no .env. Type this, and fill it in: cp .env.sample .env"
+    check_docker
     # The container isn't root, so root gives it the files. See RAVEN_UID.
     if ! is_mac && [ "$(id -u)" = 0 ]; then mkdir -p me; chown -R "$RAVEN_UID" .env me; fi
-    COMPOSE_PROFILES=""
-    if has_traces; then COMPOSE_PROFILES=traces; fi
+    # Only this short check reads .env. It names what is wrong, and a container that runs goes on. Else it writes what each
+    # container gets into the volume of the settings, and says if traces are on or off.
+    compose build bot  # It has the same image.
+    traces=$(compose run --rm -T check)
+    if [ "$traces" = off ]; then COMPOSE_PROFILES=""; fi
     compose build
-    # A wrong setting is named here, and a container that runs goes on. Only this short check reads the whole file.
-    ( export RAVEN_ENV=../.env; compose run --rm --no-deps -T bot raven check ) || exit 1
-    has_traces || delete_traces  # From before they were turned off. Only now, so that a typing error deletes nothing.
-    give_each_its_settings
-    compose up -d --force-recreate --remove-orphans  # A new container reads a changed .env.
-    remove_runner
+    if [ "$traces" = off ]; then delete_traces; fi  # From before they were turned off.
+    # So the containers are new and read the new settings. And so are the networks: one that an older Docker made stays open.
+    compose down
+    compose up -d
     if is_mac; then
         install_helper
         echo "Started. It starts again at login, until you run ./raven stop."
@@ -241,10 +309,11 @@ start)
     else
         echo "Started. It starts again with Docker, until you run ./raven stop."
     fi
-    if has_traces; then echo "The traces are at http://localhost:5151, only on this computer."; fi ;;
+    if [ "$traces" != off ]; then echo "The traces are at http://localhost:5151, only on this computer."; fi ;;
 stop)
     if is_mac; then remove_helper; fi
     compose down
+    docker volume rm --force "$NAME-settings" >/dev/null  # It has the token and the login. Each start writes it again.
     echo "Stopped. Your data is kept." ;;
 status)
     compose ps
@@ -254,9 +323,10 @@ status)
     echo "Send /status to your bot to see if Telegram and Claude work." ;;
 backup) backup ;;
 restore) restore "${2:-}" ;;
+import) import "${2:-help}" ;;
 logs)
     follow=""; if [ -t 1 ]; then follow=--follow; fi  # Else it would never end for a program that reads it.
     compose logs --tail 50 $follow ;;
-*)
-    echo "Use: ./raven start | stop | status | logs | backup | restore <file>" ;;
+help) echo "$USE" ;;
+*) die "$USE" ;;
 esac

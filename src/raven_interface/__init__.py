@@ -8,5 +8,6 @@ that it wants from there comes as an event of a stream.
     attachments.py    how an attachment gets to the agent
     sources.py  which messages a line of the memory comes from
     trace.py    what the bot needs for the trace of it
+    settings.py what the agent gets of `.env`
     tools.py    the names of the tools that both must know
 """

@@ -1,47 +1,72 @@
 # Use the `./raven` script. On a Mac, it also keeps the Mac awake, which a container can't do.
-# A fixed name. Without it, Docker uses the folder name, and could treat another app's container as its own.
+# All names here come from this one, or from the one that `./raven` gives to Compose. Without it, Docker uses the folder name, and
+# could treat another app's container as its own.
 name: raven
 
+# Every container has these, and a limit on memory and processes of its own: a bug can't slow down the host.
+x-guards: &guards
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
+  # `./raven start` runs it once, before the others. Of those of a start, only this one sees `.env`: it checks it, and writes the
+  # part of each container into the volume `settings`. So it has no network and no log.
+  check:
+    <<: *guards
+    profiles: [check]
+    image: ${COMPOSE_PROJECT_NAME}:local  # The one of the bot.
+    pull_policy: never
+    command: [raven, check]
+    network_mode: none
+    volumes:
+      - ../.env:/app/.env:ro
+      - ../me:/app/me:ro  # At the first start, it looks at these too.
+      - ./envoy.yaml:/app/docker/envoy.yaml:ro
+      - data:/app/data  # It makes the folder that the agent reads, because Docker needs it before the bot runs.
+      - settings:/settings
+    tmpfs: ["/tmp:mode=1777"]
+    mem_limit: 512m
+    pids_limit: 128
+    logging: {driver: none}
+
   bot:
+    <<: *guards
     build:
       context: ..
       dockerfile: docker/Dockerfile
       target: app
       args: {RAVEN_UID: "${RAVEN_UID:-1000}"}  # Who can open .env. See `./raven`.
-    image: raven:local
+    image: ${COMPOSE_PROJECT_NAME}:local
     pull_policy: never  # Only `start` builds.
-    container_name: raven
+    container_name: ${COMPOSE_PROJECT_NAME}
     restart: unless-stopped
     stop_signal: SIGINT  # The same as Ctrl-C.
     volumes:
-      # Without the login of Claude: `./raven start` writes this file. Only its check of the settings gets the whole `.env`.
-      - ${RAVEN_ENV:-../.env.bot}:/app/.env:ro
+      # Without the login of Claude.
+      - {type: volume, source: settings, target: /settings/bot, read_only: true, volume: {subpath: bot, nocopy: true}}
       - ../me:/app/me:ro  # Copied into the volume once. It can change nothing on the host, and never gets the git folder.
       # A Docker volume, because file locks don't work between a Mac and a container.
       - data:/app/data
     networks: [default, traces, agent]
-    read_only: true
     tmpfs: ["/tmp:mode=1777"]  # In memory, for the libraries.
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    # A bug can't slow down the host.
     mem_limit: 512m
     pids_limit: 128
     logging:
       driver: json-file
       options: {max-size: 10m, max-file: "5"}
 
-  # On, unless .env has RAVEN_TRACES=off: `./raven` knows the profile. It has the text of chats, so it has no internet and no port.
+  # On, unless .env has RAVEN_TRACES=off: then `./raven` leaves out the profile. It has the text of chats, so it has no internet and no port.
   mlflow:
+    <<: *guards
     profiles: [traces]
     build:
       context: ..
       dockerfile: docker/Dockerfile
       target: mlflow
-    image: raven-mlflow:local
+    image: ${COMPOSE_PROJECT_NAME}-mlflow:local
     pull_policy: never
-    container_name: raven-mlflow
+    container_name: ${COMPOSE_PROJECT_NAME}-mlflow
     command:
       # Our own small program around MLflow. It packs the database after a deletion, and deletes what is older than 30 days.
       - python
@@ -63,10 +88,7 @@ services:
     restart: unless-stopped
     networks: [traces]
     volumes: ["traces:/traces"]
-    read_only: true
     tmpfs: ["/tmp:mode=1777"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     mem_limit: 700m
     memswap_limit: 700m
     pids_limit: 128
@@ -75,49 +97,45 @@ services:
   # Docker opens no port of a container without internet. So this Envoy passes the page on, and has nothing else. It is never
   # the proxy of the agent, which must not reach the traces.
   trace-page:
+    <<: *guards
     profiles: [traces]
     image: envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded
-    container_name: raven-trace-page
+    container_name: ${COMPOSE_PROJECT_NAME}-trace-page
     command: [--config-path, /etc/raven/envoy.yaml]
     user: "${RAVEN_UID:-1000}"  # Who can open the file.
     restart: unless-stopped
     volumes: ["./trace-page.yaml:/etc/raven/envoy.yaml:ro"]
     networks: [page, traces]
     ports: ["127.0.0.1:5151:5000"]  # Never without the address: then the whole network could open it.
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
     memswap_limit: 128m
     pids_limit: 64
     logging: {driver: none}
 
-  # The only place where Claude runs. It has a shell here, and no way out but the proxy. So never add `.env`, `.env.bot`,
-  # `.env.proxy`, `me`, more of the data or a network that isn't internal.
+  # The only place where Claude runs. It has a shell here, and no way out but the proxy. So never add `.env`, more of
+  # the settings, `me`, more of the data or a network that isn't internal.
   agent:
+    <<: *guards
     build:
       context: ..
       dockerfile: docker/Dockerfile
       target: agent
       args: {RAVEN_UID: "${RAVEN_UID:-1000}"}
-    image: raven-agent:local
+    image: ${COMPOSE_PROJECT_NAME}-agent:local
     pull_policy: never
-    container_name: raven-agent
+    container_name: ${COMPOSE_PROJECT_NAME}-agent
     restart: unless-stopped
     stop_signal: SIGINT
     init: true  # It takes away what is left of the programs that Claude starts.
     volumes:
       - agent:/raven  # The session, and the files of Claude.
       # Of all the bot's data, only the copy of the messages that is meant for Claude. Nobody can write through this mount,
-      # whatever Claude tries. `raven check` makes the folder, because Docker needs it before the bot runs.
+      # whatever Claude tries.
       - {type: volume, source: data, target: /chats, read_only: true, volume: {subpath: history, nocopy: true}}
-    # The values come from `./raven start`. None is a secret: `docker inspect` shows them.
-    environment: [RAVEN_LOGIN, RAVEN_NAME, RAVEN_PRONOUNS, RAVEN_TIME_ZONE, RAVEN_SITES]
+      # Five values, and none is a secret.
+      - {type: volume, source: settings, target: /settings/agent, read_only: true, volume: {subpath: agent, nocopy: true}}
     networks: [agent, proxy]
-    read_only: true
     tmpfs: ["/tmp:mode=1777"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     mem_limit: 2g  # The engine, its subagents, and what runs in the shell.
     pids_limit: 512
     logging:
@@ -125,27 +143,61 @@ services:
       options: {max-size: 10m, max-file: "5"}
 
   # Envoy, as it comes: the only way out of the agent. It alone has the login of Claude, and adds it to each request. See
-  # `envoy.yaml`. `./raven start` writes both files, and the first one never goes to another container.
+  # `envoy.yaml`.
   proxy:
+    <<: *guards
     image: envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded
-    container_name: raven-proxy
-    command: [--config-path, /etc/raven/envoy.yaml, --log-level, warn]
+    container_name: ${COMPOSE_PROJECT_NAME}-proxy
+    command: [--config-path, /settings/proxy/envoy.yaml, --log-level, warn]
     user: "${RAVEN_UID:-1000}"  # Who can open the two files.
     restart: unless-stopped
     volumes:
-      - ../.env.proxy:/etc/raven/login:ro
-      - ../.env.proxy.yaml:/etc/raven/envoy.yaml:ro
+      # The login of Claude, which never goes to another container, and a copy of `envoy.yaml`.
+      - {type: volume, source: settings, target: /settings/proxy, read_only: true, volume: {subpath: proxy, nocopy: true}}
       - ./check.lua:/etc/raven/check.lua:ro
     networks: [proxy, internet]
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     mem_limit: 512m  # Eight requests of 31 MB at once took 400 MB.
     memswap_limit: 512m
     pids_limit: 64
     logging:
       driver: json-file
       options: {max-size: 10m, max-file: "5"}
+
+  # Each of these two runs for one step of `./raven import`, which says what the step sees. It has the export, so no network.
+  import: &import
+    <<: *guards
+    profiles: [import]
+    image: ${COMPOSE_PROJECT_NAME}-import:local
+    pull_policy: never
+    network_mode: none
+    tmpfs: ["/tmp:mode=1777"]
+    mem_limit: 1536m
+    pids_limit: 512
+    logging: {driver: none}
+
+  # Only for the two steps in which Claude reads. A single call can't get a network, so this is a service of its own.
+  import-with-claude:
+    <<: *import
+    profiles: [import-with-claude]
+    network_mode: bridge
+
+  # Only for a call of `./raven backup` and `./raven restore`. This one sees the file of a backup, and the data only if the
+  # call gives it, read-only. It builds the image, also for the import.
+  backup: &backup
+    <<: *import
+    profiles: [backup]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: import
+      args: {RAVEN_UID: "${RAVEN_UID:-1000}"}
+    entrypoint: [python, -m, raven_import.backup]
+    mem_limit: 3g  # Seven times the attachments, so up to about 400 MB of them.
+
+  # The step that puts a backup in the place of the data. Compose makes the volumes for it, so it knows them at the next start.
+  restore:
+    <<: *backup
+    volumes: ["data:/app/data", "agent:/app/agent"]
 
 networks:
   # The two of the agent lead nowhere else, also not to this computer: in a network that is only `internal`, it has an
@@ -163,8 +215,10 @@ networks:
 
 volumes:
   data:
-    name: raven-data
+    name: ${COMPOSE_PROJECT_NAME}-data
+  settings:  # The part of each container. Not in a backup, and `./raven stop` deletes it.
+    name: ${COMPOSE_PROJECT_NAME}-settings
   traces:  # Not in a backup.
-    name: raven-traces
+    name: ${COMPOSE_PROJECT_NAME}-traces
   agent:
-    name: raven-agent
+    name: ${COMPOSE_PROJECT_NAME}-agent

@@ -57,7 +57,7 @@ Filling Raven once from the export, before its first start.
 ## Replies
 
 **Card**:
-The one message in the bot chat about a chat that waits for the owner. It has the new messages of the person, and then a draft, a question to the owner, a reaction, or why there is no draft. A newer one takes its place, and it goes when nothing waits, or when the owner dismisses it.
+The one message in the bot chat about a chat that waits for the owner. It has the new messages of the person, and then a draft, a question to the owner, a reaction, why there is no draft, or what is unclear about a send. A newer one takes its place, and it goes when nothing waits, or when the owner dismisses it.
 
 **New messages**:
 What a person wrote since the owner's last message. Telegram tells no bot what the owner has read.
@@ -82,6 +82,12 @@ What Claude asks the owner. On a card, it is what they have to say before there 
 
 **Serious**:
 Said of a message in which a person is hurt, has bad news or asks where they stand with the owner. Its draft tells the owner to review it.
+
+**Urgent**:
+Said of a chat in which a person needs the owner within the hour. Its card comes first in the inbox, and makes a sound at night too.
+
+**Unclear**:
+Said of a send when nobody knows if a message arrived. Its card asks the owner to look at the chat, and that message never goes out again.
 
 **Dismiss**:
 What the owner does with a card that they don't need: it goes, and nothing is sent.

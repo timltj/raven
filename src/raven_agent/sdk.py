@@ -32,11 +32,11 @@ from claude_agent_sdk import (
 
 from raven_agent.preferences import NEVER, models_from, names_of
 from raven_agent.prompt import about_raven
-from raven_agent.settings import AgentSettings
 from raven_agent.skills import Skills
 from raven_agent.storage.attachments import Attachments
 from raven_agent.storage.memory import MEMORY
 from raven_agent.tools import Current, our_tools
+from raven_interface.settings import AgentSettings
 from raven_interface.tools import CARD, GET_FILE, GET_STICKERS, SERVER, SHOW_STICKERS
 from raven_interface.work import ModelChoice, Settings
 

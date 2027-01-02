@@ -18,15 +18,13 @@ def stack(build: Build, tmp_path_factory: pytest.TempPathFactory) -> Iterator[St
 
 def _started(its: Stack, build: Build) -> Iterator[Stack]:
     try:
-        for target, name in (("app", its.name), ("agent", its.agent)):
-            assert docker("tag", build(target), f"{name}:test").returncode == 0
+        for target, name in (("app", its.name), ("agent", its.agent), ("import", f"{its.name}-import")):
+            assert docker("tag", build(target), f"{name}:local").returncode == 0
         its.start()
         # It goes on until the card for her is there.
         its.bot(("writes", MIRA, "Mira", "WORD-CHAT see you at the lake"), ("waits", 1))
         yield its
     finally:
         its.compose("down", "--volumes")
-        docker(
-            "volume", "rm", "--force", f"{its.name}-data", f"{its.agent}"
-        )  # Those of a restore, which Compose doesn't know.
-        docker("rmi", f"{its.name}:test", f"{its.agent}:test")  # Not the one of the proxy, which others use too.
+        # Not the one of the proxy, which others use too.
+        docker("rmi", *(f"{its.name}{each}:local" for each in ("", "-agent", "-import")))

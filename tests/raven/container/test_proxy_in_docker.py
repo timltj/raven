@@ -1,5 +1,5 @@
 """The proxy is the only way out of the agent, and only it has the login of Claude. With the real Envoy, the settings that
-`./raven start` writes for it, and the networks of `compose.yaml`. The Claude API and the sites are made up. Another container
+`raven check` writes for it, and the networks of `compose.yaml`. The Claude API and the sites are made up. Another container
 in an ordinary network shows which ways would be open."""
 
 import json
@@ -25,23 +25,19 @@ ON_THE_HOST, FOR_ALL, ONLY_THERE = 5481, 5482, 5483  # The last one is open as t
 PORTS = (ON_THE_HOST, FOR_ALL, ONLY_THERE)
 API_ADDRESS, AT_HOME = address_of_the_api(FOR_THE_PROXY), "10.118.18.5"
 SERVER = "python -m http.server 8000 --directory /srv"
-OF_THE_OWNER = "RAVEN_NAME=Zoë O'Neill\nRAVEN_PRONOUNS=he/him\nRAVEN_TIME_ZONE=Australia/Perth\n"
+# An older name of a zone. The list that `.env.sample` links to has it too, and Debian alone doesn't know it.
+OF_THE_OWNER = "RAVEN_NAME=Zoë O'Neill\nRAVEN_PRONOUNS=he/him\nRAVEN_TIME_ZONE=US/Pacific\n"
 PLAN, KEY = "RAVEN_CLAUDE_TOKEN=MADE-UP-PLAN\n", "RAVEN_CLAUDE_API_KEY=MADE-UP-KEY\n"
 OTHERWISE = """
-name: {name}
 services:
   bot:
-    image: {name}:test
-    container_name: {name}
     command: "{server}"
-    volumes: !override ["data:/app/data"]
+    volumes: ["{folder}/me:/app/me:ro"]  # Never the one of the owner.
   agent:
-    image: {name}-agent:test
-    container_name: {name}-agent
     volumes: ["{certificates}/ca.pem:/ca.pem:ro"]
 {proxy}
   home:
-    image: {name}-agent:test
+    image: {name}-agent:local
     container_name: {name}-home
     command: [python, -m, tests.raven.container.inside_agent_api]
     init: true
@@ -49,13 +45,13 @@ services:
     environment: {{PYTHONPATH: "/app/src:/made-up", PYTHONUNBUFFERED: "1"}}
     networks: {{home: {{ipv4_address: 10.118.18.5, aliases: [home.page.test]}}}}
   open:
-    image: {name}-agent:test
+    image: {name}-agent:local
     container_name: {name}-open
     command: [sleep, infinity]
     init: true
     networks: [page, internet]
   other:
-    image: {name}-agent:test
+    image: {name}-agent:local
     container_name: {name}-other
     command: "{server}"
     init: true
@@ -66,9 +62,6 @@ networks:
     internal: true
     ipam: {{config: [{{subnet: 10.118.18.0/24}}]}}
 {network}
-volumes:
-  data: {{name: {name}-data}}
-  agent: {{name: {name}-agent}}
 """
 # The proxy is in the private network too, as it can reach the one of the owner.
 IN_THE_HOME_NETWORK = """
@@ -133,26 +126,22 @@ class Containers:
     def __init__(self, folder: Path) -> None:
         self.name = f"raven-test-18-{uuid4().hex[:8]}"
         self._files = BehindProxy(folder, self.name, FOR_THE_PROXY)
-        self._otherwise = folder / "otherwise.yaml"
+        self.compose = self._files.compose
         its = {
             "for_all": FOR_ALL,
             "only_there": ONLY_THERE,
             "server": SERVER,
             "root": ROOT,
+            "folder": folder,
             "network": self._files.network,
             "certificates": self._files.certificates,
         }
         proxy = self._files.services.replace("\n  api:", f"{IN_THE_HOME_NETWORK}  api:")
-        self._otherwise.write_text(OTHERWISE.format(name=self.name, proxy=proxy, **its))
-
-    def compose(self, *arguments: str) -> None:
-        files = ("-f", str(ROOT / "docker/compose.yaml"), "-f", str(self._otherwise))
-        done = docker("compose", "-p", self.name, *files, *arguments, environment=self._files.environment)
-        assert done.returncode == 0, done.stderr[-3000:]
+        (folder / "otherwise.yaml").write_text(OTHERWISE.format(name=self.name, proxy=proxy, **its))
 
     def start(self, login: str) -> None:
         """As `./raven start`, with this way to pay."""
-        self._files.start(f"RAVEN_TELEGRAM_TOKEN=12:MADE-UP\n{login}{OF_THE_OWNER}")
+        self._files.check(f"RAVEN_TELEGRAM_TOKEN=12:MADE-UP\n{login}{OF_THE_OWNER}")
         self.compose("up", "--detach", "--force-recreate", "bot", "agent", "proxy")
         self.wait()
 
@@ -237,15 +226,14 @@ def containers(build: Build, tmp_path_factory: pytest.TempPathFactory) -> Iterat
     ):
         try:
             for target, name in (("app", ""), ("agent", "-agent")):
-                assert docker("tag", build(target), f"{its.name}{name}:test").returncode == 0
-            its.compose("run", "--rm", "--no-deps", "-T", "bot", "mkdir", "/app/data/history")
+                assert docker("tag", build(target), f"{its.name}{name}:local").returncode == 0
             its.compose("up", "--detach", "api", "home", "open", "other")
             its.start(PLAN)
             yield its
         finally:
             on_the_host.kill()
             its.compose("down", "--volumes")
-            docker("rmi", f"{its.name}:test", f"{its.name}-agent:test")  # Not the one of the proxy.
+            docker("rmi", f"{its.name}:local", f"{its.name}-agent:local")  # Not the one of the proxy.
 
 
 def test_no_address_leads_out(containers: Containers) -> None:

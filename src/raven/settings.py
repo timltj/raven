@@ -1,26 +1,30 @@
-"""All settings: their names in `.env`, their defaults, and what is right and wrong.
+"""All settings: their names in `.env`, their defaults, what is right and wrong, and which container gets them.
 
-The bot itself has only a part of them, in a file of its own without the login of Claude: `./raven start` writes it. Nothing
-else reads these files, and no folder of the app imports this file: `app.py` and `cli.py` give each part the values
-that it needs. After a change of `SETTINGS`, write `.env.sample` and the table in `docs/getting-started.md` again: see
+Only `raven check` and the import read `.env` itself. The check makes a part for each container, and the bot has only its own. No
+folder of the app imports this file: `app.py` and `cli.py` give each of them the values that it needs. After a change of
+`SETTINGS`, write `.env.sample` and the table in `docs/getting-started.md` again: see
 `tests/raven/test_settings_table.py`.
 """
 
+import json
 import re
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, available_timezones
 
 from raven.core.clock import Night
 from raven.core.events import Severity
+from raven_interface.settings import OF_THE_AGENT, AgentSettings
 
 PREFIX = "RAVEN_"
 NAME = re.compile(
     rf"{PREFIX}[A-Z_]{{1,40}}"
 )  # Only what looks like this is shown. A token has small letters or digits.
+OF_THE_BOT = "bot/settings.env"
+Container = Literal["bot", "agent", "proxy"]
 
 
 class WrongSettingsError(Exception):
@@ -40,7 +44,7 @@ class Settings:
     digest_at: int | None  # The hour, or None for no digest.
     night: Night
     lowest: Severity  # In the log.
-    traces: bool  # If each run goes to the MLflow beside the app. `./raven` reads this line too, and starts it unless it is off.
+    traces: bool  # If each run goes to the MLflow beside the app.
 
 
 # --- what a value can be ---------------------------------------------------------------
@@ -122,7 +126,7 @@ OF_ANTHROPIC = re.compile(r"(.*\.)?(anthropic\.com|claude\.(ai|com))", re.IGNORE
 
 
 def _sites(text: str) -> list[str]:
-    """`./raven` writes them into the settings of the proxy, so no other sign may be in them. The last part of a name has a
+    """They go into the settings of the proxy, so no other sign may be in them. The last part of a name has a
     letter at its start, so an address with numbers is none."""
     names = [each.strip() for each in text.split(",")]
     if len({each.casefold() for each in names}) < len(names):  # The proxy wouldn't start.
@@ -149,6 +153,7 @@ class Setting:
     default: str  # As in `.env`. Empty if there is none.
     values: Values
     meaning: str
+    goes_to: tuple[Container, ...] = ()  # Which containers get it. A new one goes to nobody, until somebody decides it.
     instead_of: str = ""  # Only one of the two can be there.
     can_be_empty: bool = False  # Without a value, there is just nothing.
 
@@ -162,14 +167,23 @@ class Setting:
 
 
 SETTINGS = (
-    Setting("TELEGRAM_TOKEN", "", BOT_TOKEN, "The token of your bot. @BotFather in Telegram gives it to you."),
-    Setting("CLAUDE_API_KEY", "", KEY, "An API key from https://platform.claude.com. You pay for what the bot uses."),
+    Setting(
+        "TELEGRAM_TOKEN", "", BOT_TOKEN, "The token of your bot. @BotFather in Telegram gives it to you.", ("bot",)
+    ),
+    Setting(
+        "CLAUDE_API_KEY",
+        "",
+        KEY,
+        "An API key from https://platform.claude.com. You pay for what the bot uses.",
+        ("proxy",),
+    ),
     Setting(
         "CLAUDE_TOKEN",
         "",
         TOKEN,
         "The token of your own Claude plan, only for your own private use. `claude setup-token` in Terminal makes it. "
         "First read https://code.claude.com/docs/en/legal-and-compliance.",
+        ("proxy",),
         instead_of="CLAUDE_API_KEY",
     ),
     Setting(
@@ -177,42 +191,57 @@ SETTINGS = (
         "",
         Values("a name with nothing but letters, spaces, hyphens and apostrophes, up to 40 signs", _name),
         "Your first name, as your friends write it.",
+        ("bot", "agent"),
     ),
     Setting(
         "PRONOUNS",
         "",
         _text(r"[A-Za-z]{1,10}(/[A-Za-z]{1,10}){1,2}", "in the form she/her, he/him or they/them"),
         "Your pronouns. Claude uses them when it writes about you.",
+        ("agent",),
     ),
     Setting(
         "TIME_ZONE",
         "",
         Values("the name of a time zone, such as Europe/Berlin", _zone),
         "Your time zone, by its name in https://en.wikipedia.org/wiki/List_of_tz_database_time_zones.",
+        ("bot", "agent"),
     ),
     Setting(
-        "QUIET_SECONDS", "5", _number(1, 600), "How many seconds a person must be quiet before Claude writes a draft."
+        "QUIET_SECONDS",
+        "5",
+        _number(1, 600),
+        "How many seconds a person must be quiet before Claude writes a draft.",
+        ("bot",),
     ),
-    Setting("MESSAGES_KEPT", "200", _number(20, 1000), "How many of the latest messages of a chat are kept at most."),
+    Setting(
+        "MESSAGES_KEPT",
+        "200",
+        _number(20, 1000),
+        "How many of the latest messages of a chat are kept at most.",
+        ("bot",),
+    ),
     Setting(
         "DIGEST",
         "21",
         Values("an hour from 0 to 23, or off", _digest),
         "The hour of the digest. It waits until you have sent and tapped nothing in the bot chat for 10 minutes.",
+        ("bot",),
     ),
     Setting(
         "NIGHT",
         "0-8",
         Values("two different hours from 0 to 23, such as 22-7, or off", _night),
         "The hours in which only an urgent chat makes a sound.",
+        ("bot",),
     ),
     Setting(
         "TRACES",
         "on",
         ON_OFF,
         "If you can look at what Claude got, did and thought in each run, on a page that only this computer can open. It has the real text of your chats.",
+        ("bot",),
     ),
-    # `./raven` gives it to the proxy and to the agent, after `raven check` has looked at it here. The bot never gets it.
     Setting(
         "SITES",
         "",
@@ -223,65 +252,21 @@ SETTINGS = (
         ),
         "The sites that Claude can open, only over https. It can search the web without them. "
         "Each one is also a way out for what is in your chats. A star stands for all names below a site.",
+        ("agent", "proxy"),
         can_be_empty=True,
     ),
-    Setting("LOG", "DEBUG", _one_of(Severity.__members__), "The lowest severity in the log."),
-)
-OF_CLAUDE = ("CLAUDE_API_KEY", "CLAUDE_TOKEN")  # The bot never gets these.
-# Settings of an earlier version. One in an `.env` from then changes nothing, and stops no start. `raven check` names it.
-GONE = {
-    PREFIX + short
-    for short in (
-        "AGENT",
-        "ASSISTANT_CODE",
-        "ASSISTANT_EFFORT",
-        "ASSISTANT_FILES",
-        "ASSISTANT_MODEL",
-        "ASSISTANT_SECONDS",
-        "ASSISTANT_SESSION_TOKENS",
-        "ASSISTANT_STEPS",
-        "ASSISTANT_WEB",
-        "EFFORT",
-        "FIX_SECONDS",
-        "FIX_STEPS",
-        "LEARNING_AT_ONCE",
-        "LOAD_SECONDS",
-        "LOAD_STEPS",
-        "MODEL",
-        "REPLIES_AT_ONCE",
-        "REPLY_FILES",
-        "REPLY_SECONDS",
-        "REPLY_STEPS",
-        "SAVE_SECONDS",
-        "SAVE_STEPS",
-        "SESSION_MINUTES",
-        "SESSION_TOKENS",
-        "STICKERS_SECONDS",
-        "STICKERS_STEPS",
-        "VERSIONS_KEPT",
-    )
-}
-OLD_LINES = (
-    "These lines in .env do nothing any more, so you can delete them: {names}. You choose the model, the tools and what "
-    "else Claude may do with /settings in your bot chat."
+    Setting("LOG", "DEBUG", _one_of(Severity.__members__), "The lowest severity in the log.", ("bot",)),
 )
 
 
 # --- reading ---------------------------------------------------------------------------
 
 
-def read_settings(path: Path, for_bot: bool = False) -> Settings:
-    """`for_bot`: the file that `./raven start` writes for the bot, and not the whole `.env`."""
-    return settings_from(_text_of(path), for_bot)
+def read_settings(path: Path, container: Container | None = None) -> Settings:
+    return settings_from(text_of(path), container)
 
 
-def old_lines(path: Path) -> str:
-    """What the owner hears about settings of an earlier version. Empty if there are none."""
-    names = sorted(GONE & {line.partition("=")[0].strip() for line in _text_of(path).splitlines()})
-    return OLD_LINES.format(names=", ".join(names)) if names else ""
-
-
-def _text_of(path: Path) -> str:
+def text_of(path: Path) -> str:
     try:
         if path.stat().st_mode & 0o077:
             raise WrongSettingsError(f"Other accounts can open {path.name}. Type this: chmod 600 {path.name}")
@@ -292,21 +277,17 @@ def _text_of(path: Path) -> str:
         raise WrongSettingsError(f"I can't read {path.name}.") from None
 
 
-def settings_from(text: str, for_bot: bool = False) -> Settings:
-    """The settings in the text of the file, or one error with all that is wrong."""
+def settings_from(text: str, container: Container | None = None) -> Settings:
+    """The settings in the whole `.env`, or only those of this container. Or one error with all that is wrong."""
     given, wrong = _given(text)
-    if for_bot and any(PREFIX + short in given for short in OF_CLAUDE):
-        raise WrongSettingsError(
-            "The bot got the login of Claude, and only the proxy may have it. Type this: ./raven start"
-        )
-    values: dict[str, Any] = {}
+    values: dict[str, Any] = dict.fromkeys(each.short for each in SETTINGS)
     in_place = {each.instead_of: each for each in SETTINGS if each.instead_of}
     for each in SETTINGS:
+        if container and container not in each.goes_to:
+            continue
         other = in_place.get(each.short)
         if not (value := given.get(each.name) or each.default):
-            values[each.short] = None
-            is_missing = each.is_needed and not (other and given.get(other.name))
-            if is_missing and not (for_bot and each.short in OF_CLAUDE):
+            if each.is_needed and not (other and given.get(other.name)):
                 wrong.append(f"{each.name} is missing. {each.meaning}{f' Or use {other.name}.' if other else ''}")
             continue
         if other and given.get(other.name):
@@ -337,7 +318,7 @@ def _given(text: str) -> tuple[dict[str, str], list[str]]:
     known, given, wrong = {each.name for each in SETTINGS}, dict[str, str](), list[str]()
     for number, line in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
         name, equals, value = (part.strip() for part in line.partition("="))
-        if line.lstrip().startswith("#") or PREFIX not in name.upper() or name in GONE:
+        if line.lstrip().startswith("#") or PREFIX not in name.upper():
             continue
         if not equals:
             wrong.append(f'Line {number} has no "=".')
@@ -349,3 +330,33 @@ def _given(text: str) -> tuple[dict[str, str], list[str]]:
         else:
             given[name] = value
     return given, wrong
+
+
+# --- what each container gets -----------------------------------------------------------
+
+
+def files_of(text: str, envoy: str) -> dict[str, str]:
+    """The files in the volume of the settings, from an `.env` without a mistake and the text of `docker/envoy.yaml`."""
+    given, _ = _given(text)
+
+    def of(container: Container) -> dict[str, str]:
+        return {each.short: given.get(each.name, "") for each in SETTINGS if container in each.goes_to}
+
+    proxy = of("proxy")
+    key, token = proxy["CLAUDE_API_KEY"], proxy["CLAUDE_TOKEN"]
+    sites = tuple(each.strip() for each in proxy["SITES"].split(",") if each)
+    # By their names, so that a setting for the agent without a field there is an error.
+    fields: dict[str, Any] = {short.lower(): value for short, value in of("agent").items()} | {"sites": sites}
+    its = AgentSettings(login="key" if key else "plan", **fields)
+    if key:
+        envoy = envoy.replace("header: authorization", "header: x-api-key")
+    [line] = [each for each in envoy.splitlines(True) if "none.invalid" in each]  # No site has this name.
+    if sites:
+        envoy = envoy.replace(line, "".join(line.replace("none.invalid", each) for each in sites))
+    return {
+        OF_THE_BOT: "".join(f"{PREFIX}{short}={value}\n" for short, value in of("bot").items()),
+        OF_THE_AGENT: json.dumps(asdict(its)),
+        # Never in the other file: Envoy prints a wrong one with all of its text.
+        "proxy/login": key or f"Bearer {token}",
+        "proxy/envoy.yaml": envoy,
+    }

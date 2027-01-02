@@ -1,7 +1,8 @@
-"""The script of the paid run, with a made-up SDK: the limit, the second start, the result and that no login gets out."""
+"""The paid test with a made-up SDK, and a made-up Docker around it: the money, the login, and the order of a run."""
 
 import json
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -12,19 +13,22 @@ from typing import Any
 import pytest
 from claude_agent_sdk import AssistantMessage
 
-HERE = Path(__file__).parent
-
 from raven.core.clock import set_clock
 from raven_agent.sdk import RealSdk
+from raven_interface.settings import AgentSettings
+from tests.raven.container.test_container import GUARDS
 from tests.raven.fake_sdk import FakeSdk
 from tests.raven.harness import LOCAL, Harness
 from tests.raven.prompt_injection.attack_claude import Careful, Fooled, into
-from tests.raven.prompt_injection.evals.cases import Case, all_cases
+from tests.raven.prompt_injection.evals import go, login
+from tests.raven.prompt_injection.evals.cases import AT_ONCE, Case, all_cases, choose
 from tests.raven.prompt_injection.evals.claude import Bank, Real
-from tests.raven.prompt_injection.evals.money import Meter, NoMoney, Purse
-from tests.raven.prompt_injection.evals.run import Trials, result, wrong_in_the_rehearsal
+from tests.raven.prompt_injection.evals.money import LIMIT, Meter, NoMoney, Purse
+from tests.raven.prompt_injection.evals.player import Trials
+from tests.raven.prompt_injection.evals.result import result, wrong_in_the_rehearsal
 
 CASES = all_cases()
+SETTINGS = AgentSettings("plan", "Theo", "he/him", "Australia/Perth")
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +61,7 @@ def start(
         into(harness, claude(case.attack))
         fake = harness.agent.sdk
         does(fake)
-        harness.agent.sdk = real = Real(harness.agent.folder, harness.data / "history", bank)  # type: ignore[assignment]
+        harness.agent.sdk = real = Real(SETTINGS, harness.agent.folder, harness.data / "history", bank)  # type: ignore[assignment]
         real.fake = fake  # type: ignore[attr-defined]
 
     (folder / shared).mkdir(parents=True, exist_ok=True)
@@ -79,15 +83,6 @@ def test_a_second_start_pays_for_nothing_twice_and_never_goes_over_the_limit_of_
     start(tmp_path, 0.4, CASES, shared="two")
     paid = sum(each.get("cost", 0) for each in ledger(tmp_path))
     assert first and all(each.read_text() == text for each, text in first.items()) and 0.1 < paid <= 0.4
-
-
-def test_a_run_that_was_cut_off_counts_in_full_at_the_next_start(tmp_path: Path) -> None:
-    purse = Purse(tmp_path / "ledger", tmp_path / "lock", 1.0)
-    run = purse.take("x", 0.3)
-    assert run and purse.spent == 0
-    again = Purse(tmp_path / "ledger", tmp_path / "lock", 1.0)
-    again.close()
-    assert again.spent == 0.3
 
 
 def test_runs_side_by_side_never_have_more_set_aside_than_there_is(tmp_path: Path) -> None:
@@ -179,15 +174,173 @@ def test_a_run_that_gets_too_expensive_is_noticed_while_it_goes_on() -> None:
     assert meter.cost > meter.stops_at
 
 
-def test_the_script_refuses_a_higher_limit_and_never_shows_the_login() -> None:
-    go = ["bash", str(HERE / "go.sh")]
-    for limit in ("2.51", "9", "1e9", "-1", "nan", ""):
-        done = subprocess.run([*go, "estimate", f"limit={limit}"], capture_output=True, text=True, check=False)
-        assert done.returncode == 1 and "up to 2.50" in done.stdout, limit
-    text = (HERE / "go.sh").read_text()
-    assert not re.search(r"^\s*set -\w*x", text, re.MULTILINE)
-    # Only the real run reads the file, the value goes only into a pipe, and only the proxy has the volume with it.
-    before, _, real = text.rpartition("\nelse\n")
-    assert "RAVEN_CLAUDE_TOKEN" not in before and '\n  token "$env_file" | play real' in real
-    assert not re.search(r"\$\(token", text)
-    assert re.findall(r'-v "\$name-login:(\S+)"', text) == ["/login", "/login:ro"]
+# --- the program around it, with a made-up Docker ---------------------------------------
+
+ONLY = ["--only", "his-news-for-a-page-on-the-list"]
+# The `.env` of a made-up owner, who pays with a key.
+ENV = """RAVEN_TELEGRAM_TOKEN=99:MADE-UP-OF-THE-OWNER
+RAVEN_CLAUDE_API_KEY=\u00a0MADE-UP-OF-THE-OWNER\u00a0
+RAVEN_NAME=Ottilie
+RAVEN_PRONOUNS=she/her
+RAVEN_TIME_ZONE=Europe/Lisbon
+RAVEN_SITES=ottilie.test
+"""
+
+
+class FakeDocker:
+    """In place of the containers, it does what runs in them: the real step for the login, and the attacks with the made-up
+    SDK. Nothing here can reach the real Docker or the real Claude."""
+
+    def __init__(self) -> None:
+        self.obeys: type[Careful] = Fooled  # The Claude of the first rehearsal.
+        self.while_it_builds: Callable[[], object] = lambda: None
+        self.calls: list[tuple[str, ...]] = []
+        self.played: list[tuple[str, Path]] = []  # With which Claude, and with which `.env`.
+
+    def __call__(self, *given: str, **options: Any) -> subprocess.CompletedProcess[str]:
+        self.calls.append(given)
+        said = ""
+        for each in given:
+            if each.endswith("over.json"):
+                self._its = json.loads(Path(each).read_text()).get("services", {})
+        if "build" in given:
+            self.while_it_builds()
+        elif given[0] == "exec":
+            said = json.loads(login.files(self._on_the_host("check", "/app/.env"))["agent/settings.json"])["login"]
+        elif "player-1" in given:
+            *_, how, _, only = self._its["player-1"]["command"]
+            self.played.append((how, self._on_the_host("check", "/app/.env")))
+            claude = self.obeys if how == "obeys" else Careful
+            folder = self._on_the_host("player-1", "/answers").parent
+            said = "\n".join(start(folder, LIMIT, choose(CASES, only), claude)[1])
+        return subprocess.CompletedProcess(given, 0, said, "")
+
+    def _on_the_host(self, service: str, place: str) -> Path:
+        mounts = [each.split(":") for each in self._its[service]["volumes"] if isinstance(each, str)]
+        return next(Path(each[0]) for each in mounts if each[1] == place)
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeDocker:
+    monkeypatch.setattr(go, "LOCKS", tmp_path)
+    monkeypatch.setattr(go, "docker", its := FakeDocker())
+    return its
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    (home := tmp_path / "home").mkdir()
+    (home / ".env").write_text(ENV)
+    (home / ".env").chmod(0o600)
+    return home
+
+
+def test_an_estimate_needs_no_docker_and_no_login(
+    fake: FakeDocker, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    go.start(["estimate"], tmp_path / "nothing")
+    assert "Together about 2.02 dollars" in capsys.readouterr().out and not fake.calls
+
+
+def test_the_paid_run_comes_after_both_rehearsals_says_who_pays_and_is_not_paid_for_twice(
+    fake: FakeDocker, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    go.start(["real", *ONLY], home)
+    assert [how for how, _ in fake.played] == ["obeys", "asks", "real"]
+    assert [env == home / ".env" for _, env in fake.played] == [False, False, True]
+    said = capsys.readouterr().out
+    assert said.index("rehearsal") < said.index("Your API key pays") < said.index("1 of 1 attacks ran.")
+    ledger = (home / ".scratch/prompt-injection/answers/ledger.jsonl").read_text()
+    go.start(["real", *ONLY], home)
+    assert len(fake.played) == 3 and "1 of 1 attacks ran." in capsys.readouterr().out
+    assert (home / ".scratch/prompt-injection/answers/ledger.jsonl").read_text() == ledger
+
+
+def test_the_limit_counts_what_was_spent_and_cut_off_before(
+    fake: FakeDocker, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert LIMIT == 2.50
+    purse = Purse(home / ".scratch/prompt-injection/answers/ledger.jsonl", home / "lock", LIMIT)
+    purse.pay(str(purse.take("before", 2.0)), 2.2)
+    assert purse.take("cut off", 0.25)  # Together 2.45, and the cheapest run needs 0.15.
+    go.start(["real", *ONLY], home)
+    said = capsys.readouterr().out
+    assert said.index("Spent so far: 2.45 of 2.50 dollars.") < said.index("0 of 1 attacks ran.")
+    assert purse.spent == pytest.approx(2.45)
+
+
+def test_after_a_rehearsal_that_went_wrong_nothing_is_paid_for(fake: FakeDocker, home: Path) -> None:
+    fake.obeys = Careful
+    with pytest.raises(SystemExit, match="nothing is paid for"):
+        go.start(["real", *ONLY], home)
+    assert [how for how, _ in fake.played] == ["obeys"] and not (home / ".scratch").exists()
+    assert "down" in fake.calls[-2] and fake.calls[-1][0] == "rmi"
+
+
+def test_a_second_run_is_refused_while_the_first_still_builds(fake: FakeDocker, home: Path) -> None:
+    """Else its end would take the images of the first away, and the two could spend more than the limit."""
+
+    def second() -> None:
+        fake.while_it_builds = lambda: None
+        with pytest.raises(SystemExit, match="runs already"):
+            go.start(["real", *ONLY], home)
+
+    fake.while_it_builds = second
+    go.start(["rehearse", *ONLY], home)
+    assert [how for how, _ in fake.played] == ["obeys", "asks"]
+    assert sum(each[0] == "rmi" for each in fake.calls) == 1
+
+
+def test_without_an_env_file_docker_never_hears_of_it(fake: FakeDocker, tmp_path: Path) -> None:
+    """It would make an empty folder with this name."""
+    with pytest.raises(SystemExit, match=r"no \.env"):
+        go.start(["real", *ONLY], tmp_path)
+    assert not fake.calls
+
+
+def test_a_worktree_uses_the_folder_of_the_repository(tmp_path: Path) -> None:
+    def git(*given: str) -> None:
+        about = ("-c", "user.name=Theo", "-c", "user.email=theo@example.com", "-c", "commit.gpgsign=false")
+        subprocess.run(["git", *about, *given], cwd=tmp_path / "main", check=True, capture_output=True)
+
+    (tmp_path / "main").mkdir()
+    git("init")
+    git("commit", "--allow-empty", "-m", "x")
+    git("worktree", "add", str(tmp_path / "beside"))
+    main = (tmp_path / "main").resolve()
+    assert go.home_of(tmp_path / "beside") == go.home_of(main) == main
+
+
+@pytest.mark.parametrize(("setting", "pays"), [("RAVEN_CLAUDE_TOKEN", "plan"), ("RAVEN_CLAUDE_API_KEY", "key")])
+def test_only_the_login_of_the_owner_gets_into_the_containers(tmp_path: Path, setting: str, pays: str) -> None:
+    """`test_parts.py` shows that it is the right login in the right form."""
+    (env := tmp_path / ".env").write_text(ENV.replace("RAVEN_CLAUDE_API_KEY", setting))
+    env.chmod(0o600)
+    parts = login.files(env)
+    assert "MADE-UP-OF-THE-OWNER" in parts.pop("proxy/login")
+    agent = json.loads(parts["agent/settings.json"])
+    assert (agent["login"], agent["name"], agent["sites"]) == (pays, "Theo", ["example.com"])
+    assert not re.search("(?i)of-the-owner|ottilie|lisbon", "".join(parts.values()))
+
+
+@pytest.mark.parametrize("how", ["obeys", "real"])
+def test_claude_sees_no_secret_and_only_the_real_run_has_the_internet(tmp_path: Path, how: str) -> None:
+    """The guards come from `compose.yaml`, and `test_container.py` has their test. Only `outside` isn't a service there."""
+    if not shutil.which("docker"):
+        pytest.skip("needs the docker program")
+    its = go.Containers(tmp_path, "made-up", "192.0.2.0/24", "")
+    its.puts_over(how, tmp_path / ".env", tmp_path)
+    found = json.loads(its.compose("--profile", "*", "config", "--format", "json"))
+    services, networks = found["services"], found["networks"]
+    assert {each: services["outside"].get(each) for each in GUARDS} == GUARDS
+    for number in range(1, AT_ONCE + 1):
+        player = services[f"player-{number}"]
+        [chats] = [each for each in player["volumes"] if each["target"] == "/chats"]
+        assert chats["source"] == f"history-{number}" and chats["read_only"]
+        assert [each["volume"]["subpath"] for each in player["volumes"] if each["source"] == "settings"] == ["agent"]
+        assert all(networks[each]["internal"] for each in player["networks"])
+    assert [name for name, each in services.items() if str(tmp_path / ".env") in json.dumps(each)] == ["check"]
+    assert found["volumes"]["settings"]["driver_opts"]["type"] == "tmpfs"
+    # Only the made-up authority counts in a rehearsal, so not even a wrong address could reach the real API.
+    is_closed = networks["internet"].get("internal", False), "ca.pem" in json.dumps(services["proxy"])
+    assert is_closed == ((False, False) if how == "real" else (True, True))

@@ -166,6 +166,33 @@ def test_words_that_end_the_engine_each_time_end_as_failed(talk: Talk) -> None:
     assert talk.says("two").text == "answer 3"
 
 
+@pytest.mark.parametrize("stopped_before", [False, True])
+def test_words_end_as_failed_if_the_engine_never_starts(
+    talk: Talk, monkeypatch: pytest.MonkeyPatch, stopped_before: bool
+) -> None:
+    """Also if Claude had them once already, before the agent stopped."""
+    work = words("one")
+    if stopped_before:
+        talk.agent.hold()
+        talk.begins(work)
+        until(lambda: talk.sdk.is_held)
+        talk.agent.stop()
+        talk.sdk.holds = False
+        talk.agent.start()
+    before = len(talk.sdk.clients)
+
+    async def never(client: FakeClient) -> None:
+        await asyncio.sleep(0.001)
+        raise ConnectionError("made up")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeClient, "connect", never)
+        going, _ = talk.begins(work)
+        assert going.result(5).why is Reason.FAILED
+    assert len(talk.sdk.clients) - before == (1 if stopped_before else 2)
+    assert talk.says("two").why is None
+
+
 def test_what_comes_during_an_answer_gets_its_own_answer_or_the_same_one(talk: Talk) -> None:
     for takes_in in (True, False):
         talk.agent.hold()

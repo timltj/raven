@@ -17,7 +17,6 @@ from raven_agent.jobs import Jobs
 from raven_agent.preferences import Preferences
 from raven_agent.sdk import RealSdk
 from raven_agent.server import make_app
-from raven_agent.settings import WrongSettingsError, read_settings
 from raven_agent.side_sessions.correct import correct
 from raven_agent.side_sessions.draft import Cards
 from raven_agent.side_sessions.learn import learn
@@ -27,6 +26,7 @@ from raven_agent.side_sessions.work import Handler, SideWork
 from raven_agent.storage.attachments import Attachments
 from raven_agent.storage.memory import MemoryFolder
 from raven_interface.attachments import ATTACHMENTS
+from raven_interface.settings import agent_settings
 from raven_interface.trace import CHATS
 from raven_interface.work import PORT, CardFor, Correct, Learn, LookAtStickers, Work
 
@@ -35,7 +35,7 @@ LOOKS_AGAIN = 600  # Seconds, until it looks if the copy of the night is due.
 
 
 async def serve() -> None:
-    settings = read_settings(os.environ)
+    settings = agent_settings()
     config = FOLDER / "config"
     config.mkdir(mode=0o700, exist_ok=True)
     # Also for this program: the SDK looks for the files of the sessions there.
@@ -90,8 +90,6 @@ async def _copy_each_night(memory: MemoryFolder, zone: ZoneInfo) -> None:
 def main() -> None:
     try:
         asyncio.run(serve())
-    except WrongSettingsError as error:
-        sys.exit(str(error))
     except KeyboardInterrupt:
         pass
     except BaseException as error:

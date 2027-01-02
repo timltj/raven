@@ -120,12 +120,11 @@ def test_two_runs_at_once_are_refused(tmp_path: Path) -> None:
         pass
 
 
-def test_the_settings_are_checked_before_anything_else(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_the_settings_are_checked_before_anything_else(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env = tmp_path / ".env"
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     monkeypatch.setattr(cli, "SETTINGS", env)
+    monkeypatch.setattr(cli, "PARTS", tmp_path / "settings")
     monkeypatch.setattr("sys.argv", ["raven", "check"])
     env.write_text("RAVEN_TELEGRAM_TOKEN=12:MADE-UP\nRAVEN_CLAUDE_TOKEN=MADE-UP\n")
     env.chmod(0o600)
@@ -135,18 +134,16 @@ def test_the_settings_are_checked_before_anything_else(
     with pytest.raises(SystemExit) as error:  # Without its texts, the app couldn't start either.
         cli.main()
     assert "me/voice.md" in str(error.value) and "me/facts.md" in str(error.value) and "examples/" in str(error.value)
+    assert not (tmp_path / "settings").exists()
     (tmp_path / "me").mkdir()
     for name in ("voice.md", "facts.md"):
         (tmp_path / "me" / name).write_text("x")
     cli.main()
     # Nothing has started, and Docker can give the agent only a folder that is there.
     assert {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("data*/**")} == {"data", "data/history"}
-    assert "do nothing any more" not in capsys.readouterr().err
     (tmp_path / "data/shared").mkdir()
     shutil.rmtree(tmp_path / "me")
-    env.write_text(f"{env.read_text()}RAVEN_MODEL=claude-x\n")
     cli.main()  # They were copied already.
-    assert "RAVEN_MODEL" in capsys.readouterr().err  # A line of an older version stops nothing.
 
 
 def run(harness: Harness, monkeypatch: pytest.MonkeyPatch, *steps: BaseException | None) -> list[str]:

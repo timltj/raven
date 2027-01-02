@@ -11,9 +11,9 @@ from claude_agent_sdk import ClaudeAgentOptions, PermissionResult, PermissionRes
 from raven_agent.preferences import TOOLS
 from raven_agent.prompt import CARDS
 from raven_agent.sdk import RealSdk
-from raven_agent.settings import AgentSettings
 from raven_agent.skills import DRAFTING, as_text
 from raven_agent.storage.attachments import Attachments
+from raven_interface.settings import AgentSettings, Login
 from raven_interface.work import Settings
 
 
@@ -22,7 +22,7 @@ async def says_no(tool: str, given: dict[str, Any], context: ToolPermissionConte
 
 
 def options(
-    folder: Path, session: str = "", login: str = "plan", sites: tuple[str, ...] = (), chosen: Settings | None = None
+    folder: Path, session: str = "", login: Login = "plan", sites: tuple[str, ...] = (), chosen: Settings | None = None
 ) -> ClaudeAgentOptions:
     settings = AgentSettings(login, "Theo", "he/him", "Australia/Perth", sites)
     sdk = RealSdk(settings, folder, Path("/chats"), Attachments(folder / "files"))

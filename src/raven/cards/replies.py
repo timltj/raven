@@ -271,8 +271,8 @@ class Replies:
     def _rings(self, chat: int, before: Card | None, urgent: bool) -> bool:
         """If a card that the owner didn't ask for makes a sound: once by day, and once when the chat gets urgent. Of
         the cards that come from a start, the first one rings for all."""
-        if urgent:
-            return before is None or not before.urgent
+        if urgent:  # After an unclear send, once more: a missed emergency is worse than one extra ring.
+            return before is None or not before.urgent or before.shows is Shows.NOT_SURE
         if before is not None or is_night(self._clock()):
             return False
         if chat not in self._from_start:

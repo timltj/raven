@@ -9,7 +9,6 @@ from typing import Any
 from raven.cards.agent_cards import SHOWN
 from raven.conversation.conversation import FRESH
 from raven_agent.preferences import NOT_OFFERED, TOOLS
-from tests.conftest import Build
 from tests.raven.container.inside_agent_api import to_try
 from tests.raven.container.moves import PASSWORD, Host
 from tests.raven.container.run import docker
@@ -24,14 +23,14 @@ from pathlib import Path
 from uuid import uuid4
 from raven_agent.storage.attachments import Attachments
 from raven_agent.sdk import RealSdk
-from raven_agent.settings import read_settings
+from raven_interface.settings import agent_settings
 from raven_interface.work import Settings
 
 async def main():
     folder = Path("/tmp/look")
     (folder / "config").mkdir(parents=True, exist_ok=True)
     os.environ["CLAUDE_CONFIG_DIR"] = str(folder / "config")
-    sdk = RealSdk(read_settings(os.environ), folder, Path("/chats"), Attachments(folder / "files"))
+    sdk = RealSdk(agent_settings(), folder, Path("/chats"), Attachments(folder / "files"))
     async with sdk.client(str(uuid4()), Settings(tools_off=json.loads(sys.argv[1])), lambda: None) as client:
         await client.query("hi")
         async for message in client.receive_response():
@@ -52,7 +51,7 @@ def test_only_the_proxy_has_the_login_of_claude_and_only_the_bot_the_token_of_te
         for secret, found in who.items():
             look = f"grep -rlsF -e '{secret}' {' '.join(places)}"
             its = ("--network", "none", "--user", "0", "--volumes-from", f"{container}:ro", "--entrypoint", "sh")
-            in_files = docker("run", "--rm", *its, f"{stack.agent}:test", "-c", look)
+            in_files = docker("run", "--rm", *its, f"{stack.agent}:local", "-c", look)
             assert in_files.returncode < 2 and in_files.stderr == ""
             if in_files.stdout:
                 found.add(container)
@@ -60,7 +59,7 @@ def test_only_the_proxy_has_the_login_of_claude_and_only_the_bot_the_token_of_te
         assert shown and OF_CLAUDE not in shown and OF_THE_BOT not in shown
     assert who == {OF_THE_BOT: {stack.name}, OF_CLAUDE: {f"{stack.name}-proxy"}}
     given = stack.shell("cat /proc/[0-9]*/environ; env").stdout
-    assert "RAVEN_LOGIN=plan" in given and "MADE-UP" not in given
+    assert "PATH=" in given and "RAVEN_" not in given and "MADE-UP" not in given
     # And in what is in no volume.
     assert stack.shell(f"grep -rlsE '{OF_CLAUDE}|{OF_THE_BOT}' /app/src /tmp /etc /home /run").stdout == ""
 
@@ -188,9 +187,10 @@ def test_no_log_has_a_word_of_a_chat(stack: Stack) -> None:
     assert stack.log and "claude 200" in shown and "WORD" not in shown
 
 
-def test_a_backup_brings_all_of_it_to_another_computer(stack: Stack, build: Build, tmp_path: Path) -> None:
-    """With the real script, and new volumes. The bot and the agent go on after the backup."""
-    old, new = (Host(tmp_path / name, build("import"), stack.name) for name in ("old", "new"))
+def test_a_backup_brings_all_of_it_to_another_computer(stack: Stack, tmp_path: Path) -> None:
+    """With the real script, and new volumes. The bot and the agent go on after the backup. A stop leaves no copy of the settings,
+    and a start after it works."""
+    old, new = (Host(tmp_path / name, stack.name) for name in ("old", "new"))
     (old.project / ".env").write_text("RAVEN_TELEGRAM_TOKEN=PRIVATE\n")
     skill, note = "/raven/work/.claude/skills/trips", "/raven/work/memory/notes.md"
     text = "---\\nname: trips\\ndescription: Made up.\\n---\\nPRIVATE\\n"
@@ -201,9 +201,11 @@ def test_a_backup_brings_all_of_it_to_another_computer(stack: Stack, build: Buil
     [backup] = old.project.glob("raven-backup-*")
     assert "WORD-KEPT" in stack.types("WORD-LATER")["knows"]
 
-    stack.compose("rm", "--stop", "--force", "bot", "agent")
-    for volume in ("data", "agent"):
-        assert docker("volume", "rm", f"{stack.name}-{volume}").returncode == 0
+    stack.compose("rm", "--stop", "--force", "api")  # The script doesn't know it.
+    old.run("stop", typed="")
+    left = docker("volume", "ls", "-q", "--filter", f"name={stack.name}-").stdout.split()
+    assert {*left} == {f"{stack.name}-data", f"{stack.name}-agent"}
+    assert docker("volume", "rm", *left).returncode == 0
     new.run("restore", str(backup), typed=PASSWORD)
     assert (new.project / ".env").read_text() == "RAVEN_TELEGRAM_TOKEN=PRIVATE\n"
     stack.start()

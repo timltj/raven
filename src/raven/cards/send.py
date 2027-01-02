@@ -130,6 +130,7 @@ class Send:
             version=self._chats.version(chat),
             run=card.run,
             for_owner=text,
+            urgent=card.urgent,
             as_of=card.as_of,
             since=card.since,
         )
@@ -159,6 +160,7 @@ class Send:
             reaction=card.reaction,
             react_to=card.react_to,
             note=f"{partly} This is the rest.",
+            urgent=card.urgent,
             serious=card.serious,
             as_of=card.as_of,
             since=card.since,  # What went out just now is no answer to all of it.

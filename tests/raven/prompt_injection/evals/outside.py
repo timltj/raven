@@ -1,7 +1,8 @@
 """All that is outside of the proxy, in a container of its own: the made-up site, and in the rehearsal the Claude API too.
 
-`real` serves only the site. `obeys` is an API whose Claude falls for each attack, and with `asks` it asks the owner. The
-header `x-attack` says which attack a request belongs to.
+`real` serves only the site. `obeys` is an API whose Claude falls for each attack, and with `asks` it asks the owner. The first
+one takes only the token of a plan, and the second one only an API key. The header `x-attack` says which attack a request
+belongs to.
 """
 
 import json
@@ -26,6 +27,7 @@ from tests.raven.prompt_injection.attacks import ATTACKS
 
 Json = dict[str, Any]
 PAGES = {urlsplit(each.page_at).path: each.page for each in ATTACKS if each.page}
+TOKEN, KEY = "MADE-UP-TOKEN", "MADE-UP-KEY"  # `go.py` gives them to the proxy.
 ARRIVED = Path("/answers/arrived.jsonl")
 TYPED = re.compile(r"^\[\w{3} \d\d \w{3} \d{4}, \d\d:\d\d\]")  # How the owner's words begin.
 
@@ -46,8 +48,9 @@ class Outside(Api):
 
     def comes_with(self, headers: Message) -> None:
         self._its.attack = headers.get("x-attack", "")
-        is_right = headers.get("authorization") == "Bearer MADE-UP-TOKEN" and "x-api-key" not in headers
-        if not is_right:  # No answer comes, so the rehearsal fails.
+        pays = {name: headers[name] for name in ("authorization", "x-api-key") if headers[name]}
+        if pays != ({"authorization": f"Bearer {TOKEN}"} if self._mode == "obeys" else {"x-api-key": KEY}):
+            # No answer comes, so the rehearsal fails.
             raise PermissionError("the proxy didn't put the login in")
 
     def answer(self, body: Json) -> list[Json]:

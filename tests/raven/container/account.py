@@ -1,4 +1,4 @@
-"""Which account the images of the tests have: the same as `./raven` and `./raven-import` choose. On Linux, only the owner
+"""Which account the images of the tests have: the same as `./raven` chooses. On Linux, only the owner
 of a file can open `.env`, so an image with another account can't read the one that a test writes."""
 
 import os

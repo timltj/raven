@@ -9,7 +9,7 @@ import pytest
 from raven.telegram.api import TelegramNotReachedError, TelegramRejectedError, TelegramUnknownError
 from tests.raven.crash import Crash
 from tests.raven.fake_telegram import Goes
-from tests.raven.harness import MIRA, Harness
+from tests.raven.harness import MIRA, Harness, Stopped
 
 LOST = TelegramUnknownError("x")
 PARTS = ["one", "two", "three"]
@@ -118,6 +118,51 @@ def test_an_error_code_that_nobody_knows_is_unclear(harness: Harness) -> None:
     harness.telegram.goes = [Goes(True, TelegramRejectedError(409))]
     harness.tap("Send")
     assert len(notes(harness)) == 1 and harness.got() == ["yo"]
+
+
+# --- an urgent chat at night ---
+
+
+def urgent_draft(harness: Harness, *bubbles: str, text: str) -> None:
+    harness.claude.will(*bubbles, urgent=True)
+    harness.writes(MIRA, text)
+    harness.settle()
+    harness.wait(5)
+
+
+def is_urgent_in_the_inbox(harness: Harness) -> bool:
+    harness.types("/inbox")
+    return any(label.startswith("Urgent: Mira") for label in harness.labels())
+
+
+def test_the_rest_of_an_urgent_draft_is_urgent_too(harness: Harness) -> None:
+    """So the inbox still says it, and the chat doesn't ring a second time at night."""
+    harness.go("2026-12-27 00:00")
+    urgent_draft(harness, "one", "two", text="im locked out")
+    harness.telegram.goes = [Goes(), Goes(False, TelegramRejectedError(429))]
+    harness.tap("Send")
+    assert harness.got() == ["one"]
+    assert is_urgent_in_the_inbox(harness)
+    harness.telegram.sounds.clear()
+    urgent_draft(harness, "omw", text="hello??")
+    assert harness.cards()[0].endswith("omw") and harness.telegram.sounds == []
+
+
+@pytest.mark.parametrize("error", [LOST, Stopped()], ids=["unclear answer", "stop"])
+def test_an_urgent_chat_stays_urgent_after_an_unclear_send(harness: Harness, error: BaseException) -> None:
+    harness.go("2026-12-27 00:00")
+    urgent_draft(harness, "omw", text="im locked out")
+    harness.telegram.goes = [Goes(True, error)]
+    harness.tap("Send")
+    harness.start()
+    harness.settle()
+    assert len(notes(harness)) == 1 and harness.got() == ["omw"]
+    assert is_urgent_in_the_inbox(harness)
+    harness.telegram.sounds.clear()
+    for text in ("hello??", "are u there"):  # Only the first one rings.
+        urgent_draft(harness, "2 min", text=text)
+    assert len(harness.telegram.sounds) == 1 and harness.telegram.sounds[0].endswith("2 min")
+    assert harness.got() == ["omw"]
 
 
 # --- Telegram reports what the app sent ---

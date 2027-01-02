@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from raven.chats.owner_profile import NoTextsError
-from raven.cli import SETTINGS, CommandError, say
+from raven.cli import ROOT, SETTINGS, CommandError, say
 from raven.core.clock import set_clock
 from raven.core.schema_version import WrongVersionError
 from raven.settings import Settings, WrongSettingsError, read_settings
@@ -33,10 +33,10 @@ STEPS: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {
     "look": (look, ("data", "screen")),
     "finish": (steps.finish, ("export", "answer", "host", "data")),
 }
-PATHS = {
-    "host": "a folder on the host, where the list comes",
-    "data": "the data folder of Raven",
-    "me": "the folder with how the owner writes and the facts about them",
+PATHS = {  # Where each one is in the container. `./raven` gives a step only those that it needs.
+    "host": (Path("/host"), "a folder on the host, where the list comes"),
+    "data": (ROOT / "data", "the data folder of Raven"),
+    "me": (ROOT / "me", "the folder with how the owner writes and the facts about them"),
 }
 ASKED: dict[str, tuple[str, Callable[[str], object]]] = {
     "export": ("The folder of the export: ", Path),
@@ -52,10 +52,7 @@ OURS: dict[str, Callable[[Any], object]] = {  # Each one gets the settings.
     "settings": lambda settings: settings,
 }
 DISK_FULL = "The disk is full, or the part of it that Docker may use. Make room, and do the same step again."
-WITHOUT_SETTINGS = {
-    "look",
-    "finish",
-}  # They need no local time and no Claude, so `./raven-import` gives them no `.env`.
+WITHOUT_SETTINGS = {"look", "finish"}  # They need no local time and no Claude, so `./raven` gives them no `.env`.
 
 
 class Parser(argparse.ArgumentParser):
@@ -84,7 +81,7 @@ def _run(args: Sequence[str] | None) -> str:
     for name, (_, needs) in STEPS.items():
         command = commands.add_parser(name, prog=f"raven_import {name}", allow_abbrev=False)
         for path in PATHS.keys() & set(needs):
-            command.add_argument(f"--{path}", type=Path, required=True, help=PATHS[path])
+            command.add_argument(f"--{path}", type=Path, default=PATHS[path][0], help=PATHS[path][1])
     typed = parser.parse_args(args)
     step, needs = STEPS[typed.step]
     settings = None if typed.step in WITHOUT_SETTINGS else _settings()

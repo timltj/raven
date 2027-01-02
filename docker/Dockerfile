@@ -28,7 +28,7 @@ ARG RAVEN_UID=1000
 RUN rm -rf /usr/local/bin/pip* /usr/local/lib/python3.15/site-packages/pip* /usr/local/lib/python3.15/ensurepip \
     && printf '%s\n' '#!/app/.venv/bin/python' 'from raven.cli import main' 'main()' > /usr/local/bin/raven \
     && chmod 755 /usr/local/bin/raven \
-    && useradd --uid "$RAVEN_UID" owner && mkdir data me && chown owner data
+    && useradd --uid "$RAVEN_UID" owner && mkdir data me /settings && chown owner data /settings
 COPY --from=libraries /app/.venv ./.venv
 COPY src/raven ./src/raven
 COPY src/raven_interface ./src/raven_interface
@@ -36,7 +36,7 @@ COPY examples ./examples
 USER owner
 CMD ["raven"]
 
-# The import (`./raven-import`) and the backup: the image of the app, and what only these two need. The app never runs from it.
+# The import (`./raven import`) and the backup: the image of the app, and what only these two need. The app never runs from it.
 FROM app AS import
 COPY --from=import-libraries /app/.venv ./.venv
 COPY src/raven_agent ./src/raven_agent

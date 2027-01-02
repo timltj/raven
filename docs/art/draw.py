@@ -383,9 +383,10 @@ def architecture(c: Colors) -> str:
         "over HTTP. The container raven-agent runs Claude through the Claude Agent SDK. It has no secrets and no internet of "
         "its own, can only read the chats, and keeps the conversation and the memory in the volume raven-agent. Its only way "
         "out is the container raven-proxy. That one is Envoy: it adds your login to each request to the Claude API, and opens "
-        "only the sites on your allowlist. From the file .env, it gets only the login. The bot also sends a trace of each run "
-        "to the container raven-mlflow, which has no internet and keeps it for 30 days in the volume raven-traces. The "
-        "container raven-trace-page is a second Envoy, which passes the page of MLflow on to your browser at 127.0.0.1:5151."
+        "only the sites on your allowlist. Of the file .env, each container gets only what it needs, and only the proxy gets "
+        "the login. The bot also sends a trace of each run to the container raven-mlflow, which has no internet and keeps it "
+        "for 30 days in the volume raven-traces. The container raven-trace-page is a second Envoy, which passes the page of "
+        "MLflow on to your browser at 127.0.0.1:5151."
     )
     return picture(1416, "Architecture", description, drawn, c)
 

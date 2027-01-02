@@ -8,7 +8,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-HOSTS = ["api.anthropic.com", "page.test", "www.page.test", "other.test"]
+HOSTS = ["api.anthropic.com", "example.com", "page.test", "www.page.test", "other.test"]
 
 
 def certificates(folder: Path) -> None:
